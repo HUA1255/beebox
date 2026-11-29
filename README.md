@@ -2,12 +2,12 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
-  <img src="docs/assets/banner-light.png" alt="BeeBox：把声音变成可靠的文字。音频、视频和 B 站 / YouTube 链接经过识别、字符级对齐、说话人分离，变成带时间戳和说话人的转写稿" width="100%">
+  <img src="docs/assets/banner-light.png" alt="BeeBox：把声音变成可靠的文字。音频、视频、B 站 / YouTube / X / 知乎视频链接和音视频直链经过识别、字符级对齐、说话人分离，变成带时间戳和说话人的转写稿" width="100%">
 </picture>
 
 **本地运行的语音转写服务。**
 
-录音、视频文件、B 站 / YouTube 链接，进去的是声音，出来的是带字符级时间戳、说话人和自然段落的转写稿。<br>
+录音、视频文件、B 站 / YouTube / X / 知乎视频链接、音视频直链，进去的是声音，出来的是带字符级时间戳、说话人和自然段落的转写稿。<br>
 一块消费级显卡就能跑，模型和数据都留在你自己的机器上。
 
 <p><a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="license"></a> <img src="https://img.shields.io/badge/stack-FastAPI_·_PyTorch-0b84fe?style=flat-square" alt="stack"> <img src="https://img.shields.io/badge/version-1.0.4-blue?style=flat-square" alt="version"> <img src="https://img.shields.io/badge/platform-Windows_11_·_NVIDIA-555?style=flat-square" alt="platform"></p>
@@ -26,7 +26,8 @@
 | ⏱️ **字符级时间戳** | 强制对齐给每个字标出起止时间，字幕能精确定位到原声 |
 | 🗣️ **分清谁在说话** | pyannote 说话人分离，每一段只属于一个说话人 |
 | 📖 **读起来像文章** | 按句子切分，再按说话人合并成自然段落；转写全程不改动识别出来的任何一个字 |
-| 🔗 **链接直接转** | 粘贴 B 站 / YouTube 链接即可。有平台字幕时几秒出结果、不占显卡；没有字幕才下载音轨识别 |
+| 🔗 **链接直接转** | 粘贴 B 站、YouTube、X 单条帖子、知乎视频的链接即可。B 站、YouTube 有平台字幕时几秒出结果、不占显卡；没有字幕、或者调用方要求本地识别时，才下载音轨识别 |
+| 📥 **音视频直链也能转** | 给一个音视频文件的下载地址，BeeBox 下载后识别；调用方带的标题、作者、平台、原页面原样写进结果。每一跳跳转都校验目标地址，不会被引去访问内网 |
 | 💪 **长录音不怕断** | 长录音自动分块，每块结果即时落库。服务重启后从断点继续，排队中的任务原样保留 |
 | 🔌 **一套接口搞定** | 统一的 `/v1` HTTP 接口：上传、建任务、轮询、取结果，脚本、应用、AI Agent 都能直接调用 |
 | 🔒 **数据不出门** | 全部本地推理；源媒体用完即删；局域网访问必须带 token；平台凭证只写不读 |
@@ -46,7 +47,7 @@
 ## 适合用来做什么
 
 - **会议与讲座记录**：长录音一次转完，按说话人分段，直接导出 Markdown 放进笔记。
-- **视频笔记**：把 B 站、YouTube 上的课程和访谈变成可搜索、可引用的文字。
+- **视频笔记**：把 B 站、YouTube、知乎上的课程和访谈，X 上的视频帖子，变成可搜索、可引用的文字。
 - **字幕制作**：SRT 一条对应一句话，时间轴精确到字。
 - **给 AI Agent 加上"听"的能力**：Agent 调用 `/v1` 提交任务、取回结构化结果（全文、分段、段落、说话人、来源），再做总结、检索或问答。
 
@@ -90,7 +91,7 @@ Invoke-RestMethod -Headers $h http://127.0.0.1:17494/v1/jobs/$($job.id)         
 Invoke-RestMethod -Headers $h http://127.0.0.1:17494/v1/jobs/$($job.id)/exports/md # 下载 Markdown
 ```
 
-视频链接把 `source` 换成 `@{ type = 'url'; url = 'https://www.bilibili.com/video/BV...' }` 即可。也可以打开 `http://127.0.0.1:17494/console`，在控制台里上传、粘贴链接、查看进度和结果。
+媒体链接把 `source` 换成 `@{ type = 'url'; url = 'https://www.bilibili.com/video/BV...' }` 即可（B 站、YouTube 默认优先用平台字幕，想本地识别就在请求体里和 `source` 并列加 `options = @{ prefer = 'asr' }`）；音视频直链用 `@{ type = 'direct'; url = 'https://.../talk.mp3'; title = '...' }`。也可以打开 `http://127.0.0.1:17494/console`，在控制台里上传、粘贴链接、查看进度和结果。
 
 **开发或临时运行**：
 
@@ -285,7 +286,8 @@ BeeBox 起步于开源项目 [asrbox](https://github.com/Goldloli/asrbox)，在�
 | 存储 | SQLite（SQLAlchemy）+ 本地数据目录 | 单机部署不需要独立的数据库进程，备份就是复制目录 |
 | 推理 | PyTorch / transformers / CTranslate2 / FunASR | 覆盖目录中所有模型的官方推理路径 |
 | 媒体 | ffmpeg / ffprobe | 事实标准，格式覆盖最全 |
-| 视频链接 | yt-dlp + bgutil（YouTube PO token）+ bilibili-api（扫码登录） | 能拿到平台字幕和高音质音轨；版本锁定 |
+| 媒体链接 | yt-dlp + bgutil（YouTube PO token）+ bilibili-api（扫码登录） | 能拿到平台字幕和高音质音轨；X、知乎也走 yt-dlp；版本锁定 |
+| 媒体直链 | requests（独立会话）+ ffprobe | 自己控制每一跳跳转和地址校验；下载完用 ffprobe 确认真的有音轨 |
 | 依赖管理 | uv + `uv.lock` | 可复现、安装快，生产与开发用同一份锁文件 |
 | 控制台 | React + Vite + TypeScript，Playwright 端到端测试 | 只使用公开接口的轻量单页应用 |
 
@@ -295,6 +297,7 @@ BeeBox 起步于开源项目 [asrbox](https://github.com/Goldloli/asrbox)，在�
 - 浏览器或播放器无法携带请求头时，使用 60 秒有效、只能用一次、绑定路径的临时票据。
 - **任务成功后立即删除源媒体和临时音频**，结果默认保留 30 天后自动清理。
 - 下载用的平台凭证（B 站、YouTube cookie）**只写不读**：接口不回显、日志不记录、不进数据库。
+- 媒体直链下载前解析出全部地址，**每一跳跳转都重新校验**（最多 5 跳），只接受公网地址，指向回环、内网、链路本地、组播的一律拒绝；还会检查 Content-Type、文件大小上限（`BEEBOX_MAX_UPLOAD_BYTES`）和音轨。
 
 详见 [ADR-0011](docs/adr/0011-lan-token-and-retention.md)、[隐私与本地数据](docs/privacy.md)。
 
@@ -305,7 +308,7 @@ BeeBox 起步于开源项目 [asrbox](https://github.com/Goldloli/asrbox)，在�
 ### 分层总览
 
 <p align="center">
-  <img src="docs/assets/architecture.png" alt="BeeBox 整体架构：调用方经 HTTP + Bearer token 访问 /v1 接口层；服务层负责任务生命周期、GPU 队列、视频链接、转写流水线、模型管理、保留期清理和 B 站登录；流水线只通过 SpeechEngine 边界（local 真实模型 / fake 测试替身）调用独立的推理子进程；右侧列出本地存储、可靠性、安全和运行形态" width="100%">
+  <img src="docs/assets/architecture.png" alt="BeeBox 整体架构：调用方经 HTTP + Bearer token 访问 /v1 接口层；服务层负责任务生命周期、GPU 队列、媒体链接与直链、转写流水线、模型管理、保留期清理和 B 站登录；流水线只通过 SpeechEngine 边界（local 真实模型 / fake 测试替身）调用独立的推理子进程；右侧列出本地存储、可靠性、安全和运行形态" width="100%">
 </p>
 
 ### 一条转写任务怎么走
@@ -324,7 +327,9 @@ POST /v1/files（流式上传）
   └─ succeeded：删除源媒体与临时音频，结果保留 30 天
 ```
 
-视频链接任务在入队之前先决定走哪条路：平台上有可用的人工或自动字幕，就直接转换成同样的分段和段落，**完全不占 GPU**；没有可用字幕，或调用方指定 `prefer=asr`，才只下载音轨，然后走上面的识别流程。
+媒体链接任务在入队之前先决定走哪条路：B 站、YouTube 上有可用的人工或自动字幕，就直接转换成同样的分段和段落，**完全不占 GPU**；没有可用字幕，或调用方指定 `prefer=asr`，才只下载音轨，然后走上面的识别流程。X 单条帖子和知乎视频没有平台字幕，总是下载音轨识别；X 的 `t.co` 短链在任务开始时经 `BEEBOX_DOWNLOAD_PROXY` 展开。哪些主机、哪些链接形态算单个作品、各平台有什么能力，都写在一张平台规则表里（`backend/services/video_platform/platforms.py`），加一个平台就是加一条规则；主页、搜索、回答、文章这类不是单个作品的链接，提交时就拒绝。
+
+媒体直链（`source.type = "direct"`）跳过平台这一层：校验地址、下载、ffprobe 确认音轨，然后直接走识别流程。调用方带的 `title`、`author`、`platform`、`page_url` 原样写进结果的 `source`。直链过期或服务器返回 4xx / 5xx 时报可重试的错误，调用方可以换一个新地址重新提交。
 
 ### 关键设计
 
@@ -371,7 +376,8 @@ POST /v1/files（流式上传）
 backend/
   v1/                  /v1 路由、请求/响应 schema、错误码
   services/            任务生命周期、GPU 队列、媒体与分块、合并、后处理、
-                       分段/段落、导出、模型管理、视频平台、B 站登录、保留期清理
+                       分段/段落、导出、模型管理、视频平台规则表、媒体直链、
+                       B 站登录、保留期清理
   backends/            模型注册表（registry）与本地 ASR 引擎分发（local_asr）
   database/            SQLite 模型与迁移
   vendor/fireredasr2/  FireRedASR2 最小推理集（上游 Apache-2.0）
@@ -390,11 +396,12 @@ openapi.json           接口契约快照
 - **平台**：目前只支持 Windows 11 + NVIDIA GPU 作为生产环境。macOS / Linux 可以用于开发和部分模型验证。
 - **队列**：单卡、单队列、并发为 1，没有优先级，长任务会挡住后面的 GPU 任务；有平台字幕的视频任务不受影响。
 - **用户**：单 token，没有多用户、权限分级和配额，不适合对公网开放。
-- **说话人分离**：短插话和主持人容易被拆成多个标签，说话人切换点可能切断一句话，重叠语音的归属不一定准确。
+- **说话人分离**：短插话和主持人容易被拆成多个标签，说话人切换点可能切断一句话，重叠语音的归属不一定准确。很短的片段分不出说话人时，整段按一个说话人输出，结果摘要里标出 `single_speaker_fallback`。
 - **时间戳**：原生不输出时间戳的模型（如 Fun-ASR-Nano、Cohere Transcribe）暂时只有句段级时间轴。
 - **实时**：不支持流式或实时转写，只处理文件和链接。
 - **模型**：NeMo 模型（Parakeet、Canary）还没在 CUDA 真机上验证；FireRedASR2 单次输入上限 60 秒；部分 Hugging Face 模型需要额外授权或镜像源。
-- **视频平台**：依赖 B 站和 YouTube 的非公开接口，平台改版可能导致失效。B 站登录大约每 180 天需要重新扫码一次（[ADR-0012](docs/adr/0012-bilibili-login-refresh.md)）；YouTube 年龄限制视频需要上传 cookie。
+- **视频平台**：依赖 B 站、YouTube、X、知乎的非公开接口，平台改版可能导致失效。B 站登录大约每 180 天需要重新扫码一次（[ADR-0012](docs/adr/0012-bilibili-login-refresh.md)）；YouTube 年龄限制视频需要上传 cookie；X 只支持单条帖子，受保护或被屏蔽的帖子报需要登录，纯文字、纯图片的帖子报没有可下载的视频（不重试）；知乎只支持 zvideo，回答和文章里的视频不支持。
+- **只管声音**：图文、网页正文、图片里的文字不在 BeeBox 处理范围内，摘要等大模型加工也不在，这些交给独立的内容节点（[ADR-0014](docs/adr/0014-content-node-and-direct-media.md)）。
 - **结果**：转写稿产出后不可修改；导出格式为 TXT / Markdown / SRT。
 
 ---
@@ -430,7 +437,8 @@ openapi.json           接口契约快照
 | `BEEBOX_API_TOKEN` | Bearer token；监听非回环地址时必填，配置后除健康检查外的 `/v1` 接口都需要鉴权 |
 | `BEEBOX_MODEL_STORAGE_ROOT` | 模型与框架缓存的存储根 |
 | `BEEBOX_RETENTION_DAYS` | 结果保留天数，默认 30 |
-| `BEEBOX_DOWNLOAD_PROXY` | 视频元数据、字幕与音轨下载使用的 HTTP(S) 代理；不配置则直连，代理地址不写入结果或日志 |
+| `BEEBOX_DOWNLOAD_PROXY` | 视频元数据、字幕、音轨和媒体直链下载使用的 HTTP(S) 代理，X 的 `t.co` 短链也经它展开；不配置则直连，代理地址不写入结果或日志 |
+| `BEEBOX_MAX_UPLOAD_BYTES` | 上传文件和媒体直链的大小上限，默认 20 GiB |
 
 示例见 `.env.example`。服务**不会**自动读取 `.env`，启动前请把变量导出到环境中。
 
@@ -440,7 +448,7 @@ openapi.json           接口契约快照
 | --- | --- |
 | `GET /v1/health` | 在线、就绪、版本、GPU、队列、B 站登录状态 |
 | `POST /v1/files` | 流式上传，返回文件 id 与元数据 |
-| `POST /v1/jobs` | 以文件或视频链接为来源创建任务 |
+| `POST /v1/jobs` | 以上传的文件、媒体链接或媒体直链为来源创建任务 |
 | `GET /v1/jobs` · `GET /v1/jobs/{id}` | 任务列表 / 状态、阶段与进度 |
 | `GET /v1/jobs/{id}/result` | 结构化结果（全文、分段、段落、说话人、来源） |
 | `GET /v1/jobs/{id}/exports/{fmt}` | 导出 `txt` / `md` / `srt` |
@@ -468,7 +476,7 @@ cd console; npm ci; npm run build       # 改了控制台源码后重新构建�
 - [docs/history.md](docs/history.md)：修复与决策历史（工作方式、典型修错案例、issue 编号对照）
 - [AGENTS.md](AGENTS.md)：开发规范与流程（唯一入口）
 - [GLOSSARY.md](GLOSSARY.md)：领域术语
-- [docs/adr/](docs/adr/)：架构决策记录（当前有效：0007–0013）
+- [docs/adr/](docs/adr/)：架构决策记录（当前有效：0007–0014）
 - [docs/models.md](docs/models.md)：模型指南与验证记录
 - [docs/privacy.md](docs/privacy.md)：隐私与本地数据
 

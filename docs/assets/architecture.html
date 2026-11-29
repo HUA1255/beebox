@@ -132,7 +132,7 @@ body {
         <div class="svc-grid">
           <div class="box"><h4>任务生命周期</h4><p>对外只有 5 个状态</p></div>
           <div class="box"><h4>GPU 队列</h4><p>先进先出，并发 1，可暂停</p></div>
-          <div class="box"><h4>视频链接</h4><p>有字幕直接转换，不占 GPU</p></div>
+          <div class="box"><h4>媒体链接 · 直链</h4><p>B 站、YouTube、X、知乎、直链；有字幕不占 GPU</p></div>
           <div class="box wide"><h4>转写流水线</h4>
             <div class="flow"><span>预处理</span><em>→</em><span>120 s 分块</span><em>→</em><span>识别 + 对齐</span><em>→</em><span>跨块合并</span><em>→</em><span>说话人分离</span><em>→</em><span>分段</span><em>→</em><span>段落</span><em>→</em><span>导出</span></div>
           </div>
@@ -169,7 +169,7 @@ body {
       </div>
       <div class="card">
         <h3><span class="dot" style="background:var(--violet)"></span>安全</h3>
-        <ul><li>监听局域网必须配置 token</li><li>平台凭证只写不读</li><li>全部本地推理</li></ul>
+        <ul><li>监听局域网必须配置 token</li><li>平台凭证只写不读</li><li>直链逐跳校验地址</li><li>全部本地推理</li></ul>
       </div>
       <div class="card">
         <h3><span class="dot" style="background:var(--honey)"></span>运行形态</h3>

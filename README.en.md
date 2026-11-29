@@ -2,12 +2,12 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
-  <img src="docs/assets/banner-light.png" alt="BeeBox: speech in, trustworthy text out. Audio, video, and Bilibili / YouTube links go through recognition, character-level alignment, and speaker diarization to become a transcript with timestamps and speakers" width="100%">
+  <img src="docs/assets/banner-light.png" alt="BeeBox: speech in, trustworthy text out. Audio, video, Bilibili / YouTube / X / Zhihu video links and direct media URLs go through recognition, character-level alignment, and speaker diarization to become a transcript with timestamps and speakers" width="100%">
 </picture>
 
 **A speech transcription service that runs on your own machine.**
 
-Recordings, video files, Bilibili and YouTube links go in. Transcripts with character-level timestamps, speakers, and natural paragraphs come out.<br>
+Recordings, video files, Bilibili / YouTube / X / Zhihu video links and direct media URLs go in. Transcripts with character-level timestamps, speakers, and natural paragraphs come out.<br>
 It runs on a single consumer GPU, and your models and data never leave your machine.
 
 <p><a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="license"></a> <img src="https://img.shields.io/badge/stack-FastAPI_·_PyTorch-0b84fe?style=flat-square" alt="stack"> <img src="https://img.shields.io/badge/version-1.0.4-blue?style=flat-square" alt="version"> <img src="https://img.shields.io/badge/platform-Windows_11_·_NVIDIA-555?style=flat-square" alt="platform"></p>
@@ -26,7 +26,8 @@ It runs on a single consumer GPU, and your models and data never leave your mach
 | ⏱️ **Character-level timestamps** | Forced alignment gives every character a start and end time, so subtitles line up exactly with the audio |
 | 🗣️ **Knows who is speaking** | pyannote speaker diarization; every paragraph belongs to exactly one speaker |
 | 📖 **Reads like prose** | Text is split into sentences, then grouped into natural paragraphs per speaker, without changing a single recognised character |
-| 🔗 **Paste a link** | Bilibili and YouTube links work directly. With platform subtitles, results arrive in seconds without touching the GPU; otherwise only the audio track is downloaded and transcribed |
+| 🔗 **Paste a link** | Bilibili, YouTube, single X posts, and Zhihu videos work directly. When Bilibili or YouTube has platform subtitles, results arrive in seconds without touching the GPU; only without subtitles, or when the caller asks for local recognition, is the audio track downloaded and transcribed |
+| 📥 **Direct media URLs too** | Hand over the download URL of an audio or video file and BeeBox fetches and transcribes it; the title, author, platform, and page URL the caller sends are copied into the result as is. Every redirect hop is checked, so it can't be steered into your private network |
 | 💪 **Long recordings survive interruptions** | Long audio is split into chunks and each chunk is saved as it finishes. After a restart, jobs resume from the last chunk and queued jobs stay queued |
 | 🔌 **One API for everything** | A single `/v1` HTTP API: upload, create a job, poll, fetch the result. Scripts, apps, and AI agents can call it directly |
 | 🔒 **Your data stays home** | All inference is local; source media is deleted after use; LAN access requires a token; platform credentials are write-only |
@@ -46,7 +47,7 @@ All numbers come from real material on an RTX 2080 Ti (a modified 22 GB card); t
 ## What it is good for
 
 - **Meeting and lecture notes**: transcribe a long recording in one go, split by speaker, and export Markdown straight into your notes.
-- **Video notes**: turn courses and interviews on Bilibili and YouTube into searchable, quotable text.
+- **Video notes**: turn courses and interviews on Bilibili, YouTube, and Zhihu, and video posts on X, into searchable, quotable text.
 - **Subtitles**: each SRT cue is one sentence, with timing accurate to the character.
 - **Giving AI agents ears**: an agent submits jobs through `/v1` and gets back structured results (full text, segments, paragraphs, speakers, source) to summarise, search, or answer questions over.
 
@@ -90,7 +91,7 @@ Invoke-RestMethod -Headers $h http://127.0.0.1:17494/v1/jobs/$($job.id)         
 Invoke-RestMethod -Headers $h http://127.0.0.1:17494/v1/jobs/$($job.id)/exports/md # download Markdown
 ```
 
-For a video link, set `source` to `@{ type = 'url'; url = 'https://www.bilibili.com/video/BV...' }`. You can also open `http://127.0.0.1:17494/console` to upload files, paste links, and watch progress and results.
+For a media link, set `source` to `@{ type = 'url'; url = 'https://www.bilibili.com/video/BV...' }` (Bilibili and YouTube prefer platform subtitles by default; to force local recognition, add `options = @{ prefer = 'asr' }` next to `source` in the request body). For a direct media URL, use `@{ type = 'direct'; url = 'https://.../talk.mp3'; title = '...' }`. You can also open `http://127.0.0.1:17494/console` to upload files, paste links, and watch progress and results.
 
 **Development or a quick run**:
 
@@ -285,7 +286,8 @@ Development can happen on the same machine: **development and production instanc
 | Storage | SQLite (SQLAlchemy) + a local data directory | A single machine needs no separate database process; backup means copying a directory |
 | Inference | PyTorch / transformers / CTranslate2 / FunASR | The official inference paths for every model in the catalog |
 | Media | ffmpeg / ffprobe | The de facto standard with the widest format coverage |
-| Video links | yt-dlp + bgutil (YouTube PO tokens) + bilibili-api (QR login) | Gets platform subtitles and high-quality audio tracks; versions are pinned |
+| Media links | yt-dlp + bgutil (YouTube PO tokens) + bilibili-api (QR login) | Gets platform subtitles and high-quality audio tracks; X and Zhihu also go through yt-dlp; versions are pinned |
+| Direct media URLs | requests (dedicated session) + ffprobe | Full control over each redirect hop and address check; ffprobe confirms the download really has an audio track |
 | Dependency management | uv + `uv.lock` | Reproducible and fast; production and development share the same lock file |
 | Console | React + Vite + TypeScript, Playwright end-to-end tests | A lightweight single-page app that uses only the public API |
 
@@ -295,6 +297,7 @@ Development can happen on the same machine: **development and production instanc
 - When a browser or media player cannot send headers, it uses a ticket that is valid for 60 seconds, single-use, and bound to one path.
 - **Source media and temporary audio are deleted as soon as a job succeeds**; results are kept for 30 days by default, then cleaned up automatically.
 - Platform credentials for downloads (Bilibili and YouTube cookies) are **write-only**: never echoed by the API, never logged, never stored in the database.
+- Direct media URLs are resolved before download and **every redirect hop is re-checked** (at most 5): only public addresses are accepted, and loopback, private, link-local, and multicast targets are refused. Content-Type, the size limit (`BEEBOX_MAX_UPLOAD_BYTES`), and the audio track are checked too.
 
 See [ADR-0011](docs/adr/0011-lan-token-and-retention.md) and [Privacy and local data](docs/privacy.md).
 
@@ -305,7 +308,7 @@ See [ADR-0011](docs/adr/0011-lan-token-and-retention.md) and [Privacy and local 
 ### Layered overview
 
 <p align="center">
-  <img src="docs/assets/architecture.en.png" alt="BeeBox architecture: clients call the /v1 API over HTTP with a Bearer token; the service layer handles the job lifecycle, GPU queue, video links, transcription pipeline, model management, retention cleanup and Bilibili sign-in; the pipeline reaches models only through the SpeechEngine boundary (local real models / fake test double), which runs a separate inference worker; side cards cover local storage, reliability, security and deployment" width="100%">
+  <img src="docs/assets/architecture.en.png" alt="BeeBox architecture: clients call the /v1 API over HTTP with a Bearer token; the service layer handles the job lifecycle, GPU queue, media links and direct URLs, transcription pipeline, model management, retention cleanup and Bilibili sign-in; the pipeline reaches models only through the SpeechEngine boundary (local real models / fake test double), which runs a separate inference worker; side cards cover local storage, reliability, security and deployment" width="100%">
 </p>
 
 ### How a transcription job flows
@@ -324,7 +327,9 @@ POST /v1/files (streaming upload)
   └─ succeeded: delete source media and temporary audio; keep results for 30 days
 ```
 
-A video-link job decides its path before it is queued: if the platform has usable manual or automatic subtitles, they are converted directly into the same segments and paragraphs, **without using the GPU at all**. Only when no usable subtitles exist, or the caller sets `prefer=asr`, is the audio track downloaded and run through the recognition pipeline above.
+A media-link job decides its path before it is queued: if Bilibili or YouTube has usable manual or automatic subtitles, they are converted directly into the same segments and paragraphs, **without using the GPU at all**. Only when no usable subtitles exist, or the caller sets `prefer=asr`, is the audio track downloaded and run through the recognition pipeline above. Single X posts and Zhihu videos have no platform subtitles and always go through recognition; X `t.co` short links are expanded through `BEEBOX_DOWNLOAD_PROXY` when the job starts. Which hosts count, which URL shapes are a single work, and what each platform can do all live in one platform rule table (`backend/services/video_platform/platforms.py`); adding a platform means adding one rule. Links that are not a single work (profiles, searches, answers, articles) are refused at submission.
+
+A direct media URL (`source.type = "direct"`) skips the platform layer: check the address, download, confirm the audio track with ffprobe, then run recognition. The `title`, `author`, `platform`, and `page_url` the caller sends are copied into the result's `source` as is. An expired link or a 4xx / 5xx response is a retryable error, so the caller can resubmit with a fresh URL.
 
 ### Key design decisions
 
@@ -371,7 +376,8 @@ Polling `GET /v1/jobs/{id}` is the standard approach, with an optional SSE event
 backend/
   v1/                  /v1 routes, request/response schemas, error codes
   services/            job lifecycle, GPU queue, media and chunking, merging, post-processing,
-                       segments/paragraphs, export, model management, video platforms, Bilibili login, retention
+                       segments/paragraphs, export, model management, video platform rules,
+                       direct media, Bilibili login, retention
   backends/            model registry and local ASR engine dispatch (local_asr)
   database/            SQLite models and migrations
   vendor/fireredasr2/  minimal FireRedASR2 inference code (upstream Apache-2.0)
@@ -390,11 +396,12 @@ openapi.json           API contract snapshot
 - **Platform**: Windows 11 + NVIDIA GPU is currently the only supported production environment. macOS / Linux can be used for development and some model verification.
 - **Queue**: one GPU, one queue, concurrency 1, no priorities; a long job blocks the GPU jobs behind it. Video jobs with platform subtitles are not affected.
 - **Users**: a single token, with no multiple users, permission levels, or quotas. Not suitable for exposure to the internet.
-- **Diarization**: short interjections and hosts can be split into several labels, speaker changes can cut a sentence in two, and overlapping speech may be attributed inaccurately.
+- **Diarization**: short interjections and hosts can be split into several labels, speaker changes can cut a sentence in two, and overlapping speech may be attributed inaccurately. When a very short clip yields no speaker turns, the whole clip is output as one speaker and the result summary is marked `single_speaker_fallback`.
 - **Timestamps**: models that do not emit timestamps natively (such as Fun-ASR-Nano and Cohere Transcribe) currently get only segment-level timing.
 - **Real time**: no streaming or real-time transcription; only files and links.
 - **Models**: NeMo models (Parakeet, Canary) have not been verified on real CUDA hardware; FireRedASR2 accepts at most 60 seconds per input; some Hugging Face models need extra authorisation or a mirror.
-- **Video platforms**: Bilibili and YouTube integrations rely on undocumented APIs and can break when the platforms change. Bilibili login needs a fresh QR scan roughly every 180 days ([ADR-0012](docs/adr/0012-bilibili-login-refresh.md)); age-restricted YouTube videos need an uploaded cookie.
+- **Video platforms**: Bilibili, YouTube, X, and Zhihu integrations rely on undocumented APIs and can break when the platforms change. Bilibili login needs a fresh QR scan roughly every 180 days ([ADR-0012](docs/adr/0012-bilibili-login-refresh.md)); age-restricted YouTube videos need an uploaded cookie; X supports single posts only, protected or blocked posts report login required, and text- or image-only posts report no downloadable video (not retried); Zhihu supports zvideo only, not videos inside answers or articles.
+- **Sound only**: posts, page text, and text in images are out of scope, and so is LLM processing such as summaries; those belong to a separate content node ([ADR-0014](docs/adr/0014-content-node-and-direct-media.md)).
 - **Results**: transcripts cannot be edited once produced; exports are TXT / Markdown / SRT.
 
 ---
@@ -430,7 +437,8 @@ Model expansion is covered in the [model roadmap](docs/asr-models-roadmap.md).
 | `BEEBOX_API_TOKEN` | Bearer token; required on a non-loopback address, and once set every `/v1` endpoint except health requires it |
 | `BEEBOX_MODEL_STORAGE_ROOT` | Storage root for models and framework caches |
 | `BEEBOX_RETENTION_DAYS` | Days to keep results, default 30 |
-| `BEEBOX_DOWNLOAD_PROXY` | HTTP(S) proxy for video metadata, subtitle, and audio downloads; direct connection when unset, and the proxy address never appears in results or logs |
+| `BEEBOX_DOWNLOAD_PROXY` | HTTP(S) proxy for video metadata, subtitle, audio, and direct media downloads, also used to expand X `t.co` short links; direct connection when unset, and the proxy address never appears in results or logs |
+| `BEEBOX_MAX_UPLOAD_BYTES` | Size limit for uploads and direct media URLs, 20 GiB by default |
 
 See `.env.example`. The service does **not** read `.env` automatically; export the variables into the environment before starting it.
 
@@ -440,7 +448,7 @@ See `.env.example`. The service does **not** read `.env` automatically; export t
 | --- | --- |
 | `GET /v1/health` | Online, ready, version, GPU, queue, and Bilibili login status |
 | `POST /v1/files` | Streaming upload; returns a file id and metadata |
-| `POST /v1/jobs` | Create a job from a file or a video link |
+| `POST /v1/jobs` | Create a job from an uploaded file, a media link, or a direct media URL |
 | `GET /v1/jobs` · `GET /v1/jobs/{id}` | Job list / status, stage, and progress |
 | `GET /v1/jobs/{id}/result` | Structured result (full text, segments, paragraphs, speakers, source) |
 | `GET /v1/jobs/{id}/exports/{fmt}` | Export `txt` / `md` / `srt` |
@@ -468,7 +476,7 @@ Real-model tests require your own lawfully obtained media and pre-downloaded mod
 - [docs/history.md](docs/history.md): fix and decision history, in Chinese (workflow, representative fixes, issue-number mapping)
 - [AGENTS.md](AGENTS.md): development conventions and workflow (the single entry point)
 - [GLOSSARY.md](GLOSSARY.md): domain terms
-- [docs/adr/](docs/adr/): architecture decision records (currently active: 0007–0013)
+- [docs/adr/](docs/adr/): architecture decision records (currently active: 0007–0014)
 - [docs/models.md](docs/models.md): model guide and verification records
 - [docs/privacy.md](docs/privacy.md): privacy and local data
 

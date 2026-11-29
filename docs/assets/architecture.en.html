@@ -133,7 +133,7 @@ body {
         <div class="svc-grid">
           <div class="box"><h4>Job lifecycle</h4><p>Only 5 public states</p></div>
           <div class="box"><h4>GPU queue</h4><p>FIFO, concurrency 1, pausable</p></div>
-          <div class="box"><h4>Video links</h4><p>Subtitles convert directly, no GPU</p></div>
+          <div class="box"><h4>Media links · direct URLs</h4><p>Bilibili, YouTube, X, Zhihu, direct; subtitles skip the GPU</p></div>
           <div class="box wide"><h4>Transcription pipeline</h4>
             <div class="flow"><span>Prep</span><em>→</em><span>120 s chunks</span><em>→</em><span>ASR + align</span><em>→</em><span>Merge</span><em>→</em><span>Diarize</span><em>→</em><span>Segment</span><em>→</em><span>Paragraph</span><em>→</em><span>Export</span></div>
           </div>
@@ -170,7 +170,7 @@ body {
       </div>
       <div class="card">
         <h3><span class="dot" style="background:var(--violet)"></span>Security</h3>
-        <ul><li>LAN binding requires a token</li><li>Platform credentials are write-only</li><li>All inference stays local</li></ul>
+        <ul><li>LAN binding requires a token</li><li>Platform credentials are write-only</li><li>Direct URLs checked on every hop</li><li>All inference stays local</li></ul>
       </div>
       <div class="card">
         <h3><span class="dot" style="background:var(--honey)"></span>Deployment</h3>
