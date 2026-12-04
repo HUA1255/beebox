@@ -9,16 +9,7 @@ BeeBox 是家里的语音 AI 服务：在 Windows 11 GPU 主机上原生运行�
 1. 如果仓库根目录存在 `AGENTS.local.md`（本机私有说明，不提交），先读它 —— 它补充本机约束，但不能放宽本文件的隐私和推送规则。
 2. 当前 GitHub issue 的 Acceptance criteria —— 本次改动的规格。
 3. `GLOSSARY.md` —— 领域术语。写 issue、测试名与提交信息时使用其中定义的词，不要使用 `_Avoid_` 列出的同义词。
-4. `docs/adr/` —— 与本区域相关的决策。当前有效的是 0007–0014：
-   - 0007 句子级分段与段落契约
-   - 0008 BeeBox 只提供 `/v1` 接口
-   - 0009 统一任务资源与 GPU 队列
-   - 0010 Windows 原生部署（不用 Docker）
-   - 0011 局域网 token 与媒体保留期
-   - 0012 B 站扫码登录与自动续期
-   - 0013 本套规范（AGENTS.md 为唯一入口）
-   - 0014 图文采集与 LLM 加工交给独立的内容节点；BeeBox 新增媒体直链
-   更早的 0002、0003、0004、0006 已被取代，读到时只看其替代关系。
+4. `docs/adr/` —— 与本区域相关的决策。文件头写着 `status: superseded by ADR-XXXX` 的已被取代，只看替代关系。
 5. `docs/agents/issue-tracker.md`（issue 与依赖）、`docs/agents/triage-labels.md`（标签）、`docs/agents/domain.md`（如何消费术语表与 ADR）。
 
 ADR 与 issue 冲突时先指出冲突，不要静默覆盖。
@@ -132,7 +123,3 @@ powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1 -ModelRoot
 - 年龄限制视频的 YouTube cookie 通过 `POST /v1/admin/youtube-cookie` 上传，写入 `<root>\secrets\youtube-cookies.txt`（`BEEBOX_YOUTUBE_COOKIE_FILE` 可覆盖）。cookie 只写不读：接口不回显、不写数据库、不进日志；没有可用 cookie 时任务报 `VIDEO_LOGIN_REQUIRED`，上传后重试即可。
 - 日志为 UTF-8 并按大小轮转：服务进程写 `BEEBOX_LOG_DIR`（默认 `<root>\logs`）下的 `beebox-server.log` / `beebox-worker.log`。开发实例未设置时写 `<BEEBOX_DATA_DIR>\logs`。
 - agent 不要注册、启动、停止或卸载 Windows 服务；服务操作由维护者在提升权限的终端完成。`install.ps1 -DryRun` 只打印步骤，可以在普通终端运行。
-
-## 入口文件说明
-
-ZCode 读取仓库根目录的 `AGENTS.md`（工作区指令文件）。Claude Code 读取 `CLAUDE.md`，因此仓库保留一个只导入本文件的 `CLAUDE.md`。规范只改这里，两处都不重复规则。
