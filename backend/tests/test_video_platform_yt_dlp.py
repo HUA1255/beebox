@@ -174,7 +174,11 @@ def test_yt_dlp_failures_become_typed_platform_errors(
         platform.fetch_video_info(ref)
 
     assert error.value.code == code
-    assert message in error.value.message
+    if "connect to proxy" in message:
+        assert error.value.message.startswith("Proxy connection failed.")
+        assert message not in error.value.message
+    else:
+        assert message in error.value.message
 
 
 def test_yt_dlp_timeout_exception_is_a_download_timeout(

@@ -11,6 +11,7 @@ part named by ``?p=N`` even when yt-dlp returns the whole multi-video playlist.
 
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 from collections.abc import Iterator
@@ -157,6 +158,11 @@ def _tracks(
     return tuple(tracks)
 
 
+def _retry_delay(attempt: int) -> int:
+    """Bound time spent waiting between transport retries."""
+    return 2 ** min(3, max(0, attempt - 1))
+
+
 def _classify_download_error(
     exc: Exception, *, login_expired: bool = False
 ) -> VideoPlatformError:
@@ -189,11 +195,18 @@ def _classify_download_error(
             "configure BEEBOX_FFMPEG_PATH and BEEBOX_FFPROBE_PATH (or the tool "
             "paths in settings)."
         )
-    # Proxy and transport failures are network errors, including HTTP 407.
+    if "incompleteread" in lowered or re.search(
+        r"\d+ bytes read,\s*\d+ (?:more )?expected", lowered
+    ):
+        return DownloadNetworkError(
+            "Download interrupted after receiving partial data. Retry the task."
+        )
+    if "proxy" in lowered or "http error 407" in lowered:
+        return DownloadNetworkError("Proxy connection failed. Check the download proxy.")
+    # Other transport failures retain the public network error code.
     if any(
         marker in lowered
         for marker in (
-            "proxy",
             "connection refused",
             "connection reset",
             "connection aborted",
@@ -202,7 +215,6 @@ def _classify_download_error(
             "temporary failure in name resolution",
             "getaddrinfo",
             "ssl",
-            "http error 407",
             "http error 429",
             "http error 500",
             "http error 502",
@@ -503,7 +515,11 @@ class YtDlpVideoPlatform:
             # always fall back to ASR.
             "writesubtitles": True,
             "socket_timeout": resolved.timeout_seconds,
-            "retries": 2,
+            # Let yt-dlp resume its .part file when the server accepts ranges.
+            # Temporary files never survive this download_audio call.
+            "continuedl": True,
+            "retries": 5,
+            "retry_sleep_functions": {"http": _retry_delay},
         }
         if resolved.proxy:
             platform_options["proxy"] = resolved.proxy
