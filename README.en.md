@@ -211,7 +211,7 @@ Check: the job reaches `succeeded`, `/v1/jobs/{id}/result` contains segments and
 
 **8. Optional features**
 
-- **Bilibili login**: scan the QR code on the "Platform credentials" page at `http://127.0.0.1:17494/console`. The user must scan it on their own phone.
+- **Bilibili login**: open `deploy/windows/bilibili-login.cmd` or visit Platform credentials in the console. Sign in if prompted. Scan and confirm in the Bilibili app, then wait for success before closing the page. Existing TV sessions need one new scan to switch to Web.
 - **YouTube without login**: check out the bgutil provider as described under "YouTube 免登录与年龄限制 cookie" in [deploy/windows/README.md](deploy/windows/README.md).
 - **LAN access**: the service listens on `0.0.0.0:17494` by default; other machines call it with the same Bearer token. Do not expose it to the internet.
 
@@ -400,7 +400,7 @@ openapi.json           API contract snapshot
 - **Timestamps**: models that do not emit timestamps natively (such as Fun-ASR-Nano and Cohere Transcribe) currently get only segment-level timing.
 - **Real time**: no streaming or real-time transcription; only files and links.
 - **Models**: NeMo models (Parakeet, Canary) have not been verified on real CUDA hardware; FireRedASR2 accepts at most 60 seconds per input; some Hugging Face models need extra authorisation or a mirror.
-- **Video platforms**: Bilibili, YouTube, X, and Zhihu integrations rely on undocumented APIs and can break when the platforms change. Bilibili login needs a fresh QR scan roughly every 180 days ([ADR-0012](docs/adr/0012-bilibili-login-refresh.md)); age-restricted YouTube videos need an uploaded cookie; X supports single posts only, protected or blocked posts report login required, and text- or image-only posts report no downloadable video (not retried); Zhihu supports zvideo only, not videos inside answers or articles.
+- **Video platforms**: Bilibili, YouTube, X, and Zhihu integrations rely on undocumented APIs and can break when the platforms change. BeeBox attempts Web renewal when requested by Bilibili. An expired login requires a fresh scan ([ADR-0015](docs/adr/0015-web-qr-renewal.md)); age-restricted YouTube videos need an uploaded cookie; X supports single posts only, protected or blocked posts report login required, and text- or image-only posts report no downloadable video (not retried); Zhihu supports zvideo only, not videos inside answers or articles.
 - **Sound only**: posts, page text, and text in images are out of scope, and so is LLM processing such as summaries; those belong to a separate content node ([ADR-0014](docs/adr/0014-content-node-and-direct-media.md)).
 - **Results**: transcripts cannot be edited once produced; exports are TXT / Markdown / SRT.
 

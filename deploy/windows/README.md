@@ -276,6 +276,7 @@ Get-Content C:\BeeBox\secrets\settings.env | Select-String BEEBOX_API_TOKEN
 ```
 
 - `settings.env` 与生成的 `secrets\winsw\BeeBoxService.xml`（其中包含同一 token）都**不得提交到仓库、不得贴进日志或 issue**。
+- 默认端口下，双击本目录的 `bilibili-login.cmd` 即可打开扫码页。自定义端口请收藏控制台地址下的 `/console/credentials?scan=bilibili`。新标签页可能需要先登录控制台。不要在链接里加 token。新扫码默认使用 Web。若平台更改 Web 登录流程，可将 `BEEBOX_BILIBILI_CHANNEL` 配置为 `tv`，下次启动服务后重新扫码。TV 登录不支持 Web 续期。
 - B 站扫码登录确认后，cookie 由服务写入 `<root>\secrets\bilibili-cookies.txt`（Netscape 格式，yt-dlp 直接读取）。对接口只写不读：不回显、日志不记录；只是内部每日刷新会读取该文件续期；`/v1/health` 的 `bilibili_login` 只给出 `valid` / `expired` / `absent`。重新扫码成功会原子覆盖该文件。
 - 重新运行安装会按本次参数重写布局相关键（根目录、数据、模型、日志、工具路径），但保留已有 token；要轮换 token，删除 `settings.env` 中的 `BEEBOX_API_TOKEN=` 行后重新安装（会中断调用方，需同步更新 home 客户端）。
 - 重新运行安装时，如果 `<root>\app` 已是 git checkout，脚本会 fetch tag，但只有传了 `-Tag` 才切换 commit；不传就保持当前部署的代码，避免误升到默认分支。日常升级用 `deploy.ps1`。

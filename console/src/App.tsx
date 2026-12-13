@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
 import { clearToken, getToken, storeToken, UNAUTHORIZED_EVENT } from "./api";
 import { CredentialsPage } from "./CredentialsPage";
@@ -14,6 +14,8 @@ import { ModelsPage } from "./ModelsPage";
 export function App() {
   const [token, setToken] = useState<string | null>(() => getToken());
   const navigate = useNavigate();
+  const location = useLocation();
+  const quickLogin = location.pathname === "/credentials" && location.search === "?scan=bilibili";
 
   useEffect(() => {
     // Any /v1 call that comes back 401 clears the stored token in api.ts and
@@ -52,7 +54,9 @@ export function App() {
       />
       <Route
         element={
-          token ? <Layout onSignOut={signOut} /> : <Navigate to="/login" replace />
+          token ? <Layout onSignOut={signOut} /> : (
+            <Navigate to={quickLogin ? "/login?scan=bilibili" : "/login"} replace />
+          )
         }
       >
         <Route index element={<Navigate to="/jobs" replace />} />

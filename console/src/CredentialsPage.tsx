@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
+import { useSearchParams } from "react-router-dom";
+
 import {
   cancelBilibiliLogin,
   getBilibiliLoginStatus,
@@ -50,6 +52,7 @@ function isActiveSession(status: BilibiliLoginSessionState | undefined): boolean
 }
 
 export function CredentialsPage() {
+  const [params, setParams] = useSearchParams();
   const health = usePolledData(getHealth, HEALTH_REFRESH_MS);
   const youtube = usePolledData(getYouTubeCookie, COOKIE_REFRESH_MS);
   const refreshHealth = health.refresh;
@@ -118,6 +121,8 @@ export function CredentialsPage() {
           return;
         }
         stopLoginPolling();
+        setSession({ status: "failed", detail: null });
+        setQr(null);
         setLoginError(describeError(failure));
         return;
       }
@@ -144,6 +149,16 @@ export function CredentialsPage() {
       setLoginBusy(false);
     }
   }
+
+  // Consume the shortcut once, including under StrictMode's effect replay.
+  useEffect(() => {
+    if (params.get("scan") !== "bilibili" || !health.data) return;
+    const timer = window.setTimeout(() => {
+      setParams({}, { replace: true });
+      if (!session && !loginBusy) void handleStartLogin();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [params, health.data, session, loginBusy]);
 
   async function handleCancelLogin() {
     setLoginBusy(true);
@@ -308,7 +323,7 @@ export function CredentialsPage() {
           ) : null}
 
           <p className="muted small">
-            用 B 站手机客户端扫码并确认。确认后凭证直接写入服务端，页面不会显示其内容。
+            用哔哩哔哩 App 扫码并确认。请保持此页打开，直至显示登录成功。Web 登录会按平台要求自动续期。
           </p>
         </article>
 

@@ -1,5 +1,7 @@
 # B 站登录用 bilibili-api 扫码；TV 凭证只做失效检测
 
+> 2026-12-14 更新：默认扫码通道和检查失败处理由 [ADR-0015](0015-web-qr-renewal.md) 取代。TV 凭证仍只检查有效性。
+
 为了取 B 站 AI 字幕与高音质音频，BeeBox 用 `bilibili-api-python` 17.4.2（锁定版本）做扫码登录，并把凭证写成 yt-dlp 读取的 cookie 文件。扫码走 TV 通道（`/x/passport-tv-login/qrcode/...`）：网页通道已不再返回 SESSDATA/bili_jct/DedeUserID，TV 通道则返回这组 web cookie 和一个 app 作用域的 `refresh_token`（库把它存为 `Credential.ac_time_value`）。
 
 **TV 凭证不能通过 web 接口续期。** 库的 `Credential.refresh()` 只实现了网页 cookie 刷新：它先取 `refresh_csrf`，再向 `/x/passport-login/web/cookie/refresh` 提交 `source=main_web`、网页 `refresh_token` 与 `bili_jct`；TV 登录返回的 `refresh_token` 是 app 侧的 OAuth token，两者不匹配。库已归档、没有 TV 续期实现，BeeBox 也不自行实现未公开的签名流程（issue #68）。因此契约是「失效检测 + 重新扫码提醒」，而不是「每天自动续期」。

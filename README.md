@@ -211,7 +211,7 @@ Invoke-RestMethod -Headers $h http://127.0.0.1:17494/v1/models/qwen3-asr-1.7b   
 
 **8. 可选功能**
 
-- **B 站登录**：在 `http://127.0.0.1:17494/console` 的"平台凭证"页扫码。扫码必须由用户本人在手机上完成。
+- **B 站登录**：双击 `deploy/windows/bilibili-login.cmd`，或进入控制台的“平台凭证”页。按提示登录控制台，用哔哩哔哩 App 扫码并确认，保持页面打开直到登录成功。已有 TV 登录需重新扫码一次才能切换到 Web。
 - **YouTube 免登录**：检出 bgutil provider，步骤见 [deploy/windows/README.md](deploy/windows/README.md) 的"YouTube 免登录与年龄限制 cookie"。
 - **局域网访问**：默认监听 `0.0.0.0:17494`，其他机器调用时带上同一个 Bearer token；不要对公网开放。
 
@@ -400,7 +400,7 @@ openapi.json           接口契约快照
 - **时间戳**：原生不输出时间戳的模型（如 Fun-ASR-Nano、Cohere Transcribe）暂时只有句段级时间轴。
 - **实时**：不支持流式或实时转写，只处理文件和链接。
 - **模型**：NeMo 模型（Parakeet、Canary）还没在 CUDA 真机上验证；FireRedASR2 单次输入上限 60 秒；部分 Hugging Face 模型需要额外授权或镜像源。
-- **视频平台**：依赖 B 站、YouTube、X、知乎的非公开接口，平台改版可能导致失效。B 站登录大约每 180 天需要重新扫码一次（[ADR-0012](docs/adr/0012-bilibili-login-refresh.md)）；YouTube 年龄限制视频需要上传 cookie；X 只支持单条帖子，受保护或被屏蔽的帖子报需要登录，纯文字、纯图片的帖子报没有可下载的视频（不重试）；知乎只支持 zvideo，回答和文章里的视频不支持。
+- **视频平台**：依赖 B 站、YouTube、X、知乎的非公开接口，平台改版可能导致失效。B 站 Web 登录按平台要求尝试续期，登录失效仍需本人扫码（[ADR-0015](docs/adr/0015-web-qr-renewal.md)）；YouTube 年龄限制视频需要上传 cookie；X 只支持单条帖子，受保护或被屏蔽的帖子报需要登录，纯文字、纯图片的帖子报没有可下载的视频（不重试）；知乎只支持 zvideo，回答和文章里的视频不支持。
 - **只管声音**：图文、网页正文、图片里的文字不在 BeeBox 处理范围内，摘要等大模型加工也不在，这些交给独立的内容节点（[ADR-0014](docs/adr/0014-content-node-and-direct-media.md)）。
 - **结果**：转写稿产出后不可修改；导出格式为 TXT / Markdown / SRT。
 
