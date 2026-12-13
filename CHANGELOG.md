@@ -4,9 +4,17 @@ All notable BeeBox changes are documented here. The format follows Keep a Change
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-12-14
+
 ### Changed
 
-- New Bilibili scans default to Web login with scheduled renewal when due. Keep TV as an opt-in fallback, retry inconclusive checks, and open the QR flow from a Windows shortcut (#51).
+- B 站扫码默认使用 Web，按平台要求尝试续期。网络检查失败时退避重试，已有 TV 登录保留。Windows 快捷入口可在控制台鉴权后打开二维码（#51）。
+- 控制台显示 YouTube 免登录组件状态和凭证最早到期日期，支持拖放和粘贴上传，区分人机验证和登录要求（#40）。
+- 纯文档 PR 只跑版本检查，其他 PR 和手动运行保留完整 CI（#46）。
+
+### Fixed
+
+- 下载中断时在同一次任务内重试，源站支持时从断点继续。区分中途断开与代理连接失败（#49）。
 
 ## [1.0.4] - 2026-11-28
 
@@ -433,7 +441,8 @@ BeeBox 首个上线版本：只提供 `/v1` 接口，以 Windows 原生服务部
 - The macOS package is not signed or notarized.
 - Windows and Linux packages are not published.
 
-[Unreleased]: https://github.com/HUA1255/beebox/compare/v1.0.4...HEAD
+[Unreleased]: https://github.com/HUA1255/beebox/compare/v1.0.5...HEAD
+[1.0.5]: https://github.com/HUA1255/beebox/releases/tag/v1.0.5
 [1.0.4]: https://github.com/HUA1255/beebox/releases/tag/v1.0.4
 [1.0.3]: https://github.com/HUA1255/beebox/releases/tag/v1.0.3
 [1.0.2]: https://github.com/HUA1255/beebox/releases/tag/v1.0.2
