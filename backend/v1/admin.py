@@ -33,6 +33,7 @@ def _status() -> YouTubeCookieStatus:
         size_bytes=info.size_bytes,
         cookie_count=info.cookie_count,
         updated_at=info.updated_at,
+        earliest_expiry=info.earliest_expiry,
     )
 
 

@@ -146,6 +146,19 @@ test.describe("控制台凭证页", () => {
     expect(statusBody.size_bytes).toBe(Buffer.byteLength(YOUTUBE_COOKIE, "utf-8"));
     expect(await status.text()).not.toContain(YOUTUBE_COOKIE_SECRET);
 
+    await expect(page.getByTestId("youtube-provider")).toBeVisible();
+    const paste = page.getByTestId("youtube-paste");
+    await paste.evaluate((element, value) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", value);
+      element.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    }, YOUTUBE_COOKIE);
+    await expect(paste).toHaveValue("");
+    await expect(page.getByTestId("credentials-youtube-filename")).toHaveText("cookies.txt");
+    await page.getByTestId("credentials-youtube-upload").click();
+    await expect(page.getByTestId("credentials-youtube-message")).toContainText("已保存");
+    await expect(page.getByText(/2038-01-19/)).toBeVisible();
+
     // An invalid file is explained in Chinese and never echoed.
     await page.getByTestId("credentials-youtube-file").setInputFiles({
       name: "not-a-cookie.txt",

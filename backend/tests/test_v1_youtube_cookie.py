@@ -62,6 +62,13 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return _client(tmp_path, monkeypatch)
 
 
+def test_provider_health_contract(client, monkeypatch):
+    monkeypatch.setenv("BEEBOX_YOUTUBE_PO_TOKEN_PROVIDER", "off")
+    response = client.get("/v1/health")
+    assert response.status_code == 200
+    assert response.json()["youtube_provider"]["mode"] == "off"
+
+
 def create_url_job(client: TestClient, url: str):
     return client.post(
         "/v1/jobs",
@@ -121,6 +128,7 @@ def test_cookie_upload_is_write_only_and_unlocks_the_age_restricted_video(
     assert body["configured"] is True
     assert body["size_bytes"] == len(COOKIE_CONTENT.encode("utf-8"))
     assert body["cookie_count"] == 1
+    assert body["earliest_expiry"].startswith("2038-01-19")
     assert COOKIE_MARKER not in uploaded.text
     assert "\t" not in uploaded.text
 

@@ -106,7 +106,13 @@ export function JobDetailPage() {
     job.status === "succeeded" || job.status === "failed" || job.status === "cancelled";
   const locked = busy || confirmation !== null;
 
-  const failureMessage = errorCodeMessage(job.error_code) ?? job.error ?? "任务失败。";
+  const failureMessage = job.error_code === "VIDEO_LOGIN_REQUIRED" && job.error?.includes("YouTube verification required.")
+    ? "YouTube 要求人机验证，请先在平台凭证页检查免登录组件。"
+    : job.error_code === "DOWNLOAD_NETWORK_ERROR" && job.error?.includes("Download interrupted")
+      ? "下载中途断开，自动重试后仍未完成，请稍后重试任务。"
+      : job.error_code === "DOWNLOAD_NETWORK_ERROR" && job.error?.includes("Proxy connection failed.")
+        ? "代理连接失败，请检查下载代理配置。"
+        : errorCodeMessage(job.error_code) ?? job.error ?? "任务失败。";
 
   return (
     <section className="page" data-testid="job-detail-page">

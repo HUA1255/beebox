@@ -66,7 +66,19 @@ class GpuState(BaseModel):
     )
 
 
+class YouTubeProviderStatus(BaseModel):
+    """Local prerequisites only, without a live YouTube request."""
+
+    mode: Literal["bgutil-script", "bgutil-http", "off", "invalid"]
+    plugin_version: str | None = None
+    script_present: bool | None = None
+    deno_available: bool | None = None
+    server_version: str | None = None
+    versions_match: bool | None = None
+
+
 class HealthResponse(BaseModel):
+    youtube_provider: YouTubeProviderStatus
     online: bool
     ready: bool
     version: str
@@ -183,6 +195,7 @@ class YouTubeCookieStatus(BaseModel):
     configured: bool
     size_bytes: int = Field(ge=0)
     cookie_count: int = Field(ge=0)
+    earliest_expiry: datetime | None = None
     updated_at: datetime | None = None
 
 

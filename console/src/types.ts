@@ -34,6 +34,14 @@ export interface HealthResponse {
   queue: QueueState;
   gpu: GpuState;
   yt_dlp_version: string | null;
+  youtube_provider?: {
+    mode: "bgutil-script" | "bgutil-http" | "off" | "invalid";
+    plugin_version: string | null;
+    server_version: string | null;
+    versions_match: boolean | null;
+    deno_available: boolean | null;
+    script_present: boolean | null;
+  };
   bilibili_login: BilibiliLoginState;
 }
 
@@ -53,6 +61,7 @@ export interface YouTubeCookieStatus {
   configured: boolean;
   size_bytes: number;
   cookie_count: number;
+  earliest_expiry?: string | null;
   updated_at: string | null;
 }
 

@@ -202,6 +202,17 @@ export function CredentialsPage() {
   const loginState = health.data?.bilibili_login;
   const sessionActive = isActiveSession(session?.status);
   const cookieStatus = youtube.data;
+  const provider = health.data?.youtube_provider;
+  const expiry = cookieStatus?.earliest_expiry;
+  const expiresSoon = expiry && Date.parse(expiry) < Date.now() + 7 * 86400000;
+
+  function selectCookie(file: File | null) {
+    if (youtubeBusy) return;
+    if (youtubeInput.current) youtubeInput.current.value = "";
+    setYoutubeFile(file);
+    setYoutubeMessage(null);
+    setYoutubeError(null);
+  }
 
   return (
     <section className="page" data-testid="credentials-page">
@@ -330,11 +341,20 @@ export function CredentialsPage() {
         <article className="card" data-testid="credentials-youtube-card">
           <h2>YouTube cookie</h2>
           <p className="muted small">
-            YouTube 默认免登录；只有年龄限制视频需要上传浏览器导出的 Netscape
-            cookies.txt。
+            遇到人机验证时先检查下方组件。年龄限制等确需登录的情况，可上传自己的 YouTube 凭证。
           </p>
 
           <dl className="facts">
+            <dt>免登录组件</dt>
+            <dd data-testid="youtube-provider">{provider?.mode ?? "未知"} · 插件 {provider?.plugin_version ?? "未检测到"}</dd>
+            {provider?.mode === "bgutil-script" ? (
+              <>
+                <dt>脚本 / Deno</dt>
+                <dd>{provider.script_present ? "已找到" : "缺少脚本"} / {provider.deno_available ? "已找到" : "未找到"}</dd>
+                <dt>脚本版本</dt>
+                <dd>{provider.server_version ?? "未知"} · {provider.versions_match == null ? "无法比较" : provider.versions_match ? "版本一致" : "版本不匹配"}</dd>
+              </>
+            ) : null}
             <dt>状态</dt>
             <dd data-testid="credentials-youtube-status">
               {cookieStatus ? (cookieStatus.configured ? "已配置" : "未配置") : "…"}
@@ -353,18 +373,46 @@ export function CredentialsPage() {
             </dd>
           </dl>
 
-          <div className="field">
-            <label htmlFor="credentials-youtube-file">选择 cookies.txt 文件</label>
+          {expiry ? <p className={expiresSoon ? "alert" : "muted small"}>
+            最早到期日期（UTC） {expiry.slice(0, 10)}{expiresSoon ? "，请检查是否需要重新导出。" : ""}
+          </p> : null}
+          <details>
+            <summary>如何准备 cookies.txt？</summary>
+            <ol>
+              <li>使用独立的浏览器配置，登录自己的 YouTube 账号。</li>
+              <li>按 <a href="https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies" target="_blank" rel="noreferrer">yt-dlp 导出说明</a> 准备仅含 YouTube 的 Netscape 格式文件。</li>
+              <li>关闭该窗口，在此选择文件或粘贴，核对后点击“上传并替换”。请勿分享文件。</li>
+            </ol>
+          </details>
+          <div className="field"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (e.dataTransfer.files.length === 1) selectCookie(e.dataTransfer.files[0]);
+            }}
+          >
+            <label htmlFor="credentials-youtube-file">选择或拖入 cookies.txt 文件</label>
             <input
               id="credentials-youtube-file"
               ref={youtubeInput}
               type="file"
               accept=".txt,text/plain"
               data-testid="credentials-youtube-file"
-              onChange={(event) => {
-                setYoutubeFile(event.target.files?.[0] ?? null);
-                setYoutubeMessage(null);
-                setYoutubeError(null);
+              disabled={youtubeBusy}
+              onChange={(event) => selectCookie(event.target.files?.[0] ?? null)}
+            />
+            <input
+              type="text"
+              value=""
+              readOnly
+              disabled={youtubeBusy}
+              data-testid="youtube-paste"
+              aria-label="粘贴 cookies.txt 内容"
+              placeholder="在此粘贴 cookies.txt，内容不会显示"
+              onPaste={(event) => {
+                event.preventDefault();
+                const text = event.clipboardData.getData("text/plain");
+                if (text) selectCookie(new File([text], "cookies.txt", { type: "text/plain" }));
               }}
             />
           </div>
