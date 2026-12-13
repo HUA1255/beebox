@@ -112,11 +112,6 @@ def returning(payload: dict) -> type:
             "DOWNLOAD_NETWORK_ERROR",
         ),
         ("The read operation timed out", DownloadTimeoutError, "DOWNLOAD_TIMEOUT"),
-        (
-            "Sign in to confirm you're not a bot. Use --cookies-from-browser",
-            LoginRequiredError,
-            "VIDEO_LOGIN_REQUIRED",
-        ),
         # Spec #18: a protected post or a blocked request needs a login, not a
         # "video is gone" verdict.
         ("This post is protected", LoginRequiredError, "VIDEO_LOGIN_REQUIRED"),
@@ -707,6 +702,11 @@ def test_age_and_bot_checks_map_to_video_login_required(
         _platform().fetch_video_info(parse_video_url(YOUTUBE_URL))
 
     assert error.value.code == "VIDEO_LOGIN_REQUIRED"
+    if "not a bot" in message:
+        assert "YouTube verification required" in error.value.message
+        assert "youtube_provider" in error.value.message
+    else:
+        assert "youtube_provider" not in error.value.message
 
 
 def test_missing_provider_files_do_not_break_metadata_resolution(

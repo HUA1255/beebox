@@ -23,7 +23,10 @@ are what make age-restricted videos work in that case.
 
 from __future__ import annotations
 
+import json
 import os
+import re
+from importlib import metadata
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +74,36 @@ def deno_path() -> str | None:
     """The Deno executable used by yt-dlp and the bgutil script provider."""
     status = resolve_deno(check_version=False)
     return status.path if status.available else None
+
+
+def provider_status() -> dict[str, Any]:
+    """Report local prerequisites only. Never expose configured paths or URLs."""
+    try:
+        mode = po_token_provider()
+    except VideoPlatformConfigError:
+        mode = "invalid"
+    try:
+        plugin = metadata.version("bgutil-ytdlp-pot-provider")
+    except metadata.PackageNotFoundError:
+        plugin = None
+    status = dict(mode=mode, plugin_version=plugin, script_present=None,
+                  deno_available=None, server_version=None, versions_match=None)
+    if mode != PROVIDER_BGUTIL_SCRIPT:
+        return status
+    status.update(script_present=False, deno_available=False)
+    try:
+        status["deno_available"] = bool(deno_path())
+        home = bgutil_server_home()
+        if home:
+            status["script_present"] = home.joinpath(*SCRIPT_ENTRYPOINT).is_file()
+            manifest = json.loads((home / "package.json").read_text(encoding="utf-8-sig"))
+            version = manifest.get("version") if isinstance(manifest, dict) else None
+            if isinstance(version, str) and re.fullmatch(r"\d+\.\d+\.\d+", version):
+                status["server_version"] = version
+                status["versions_match"] = version == plugin if plugin else None
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return status
 
 
 def apply_youtube_options(options: dict[str, Any]) -> dict[str, Any]:

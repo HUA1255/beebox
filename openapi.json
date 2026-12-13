@@ -422,6 +422,9 @@
             "title": "Version",
             "type": "string"
           },
+          "youtube_provider": {
+            "$ref": "#/components/schemas/YouTubeProviderStatus"
+          },
           "yt_dlp_version": {
             "anyOf": [
               {
@@ -436,6 +439,7 @@
           }
         },
         "required": [
+          "youtube_provider",
           "online",
           "ready",
           "version",
@@ -1546,6 +1550,18 @@
             "title": "Cookie Count",
             "type": "integer"
           },
+          "earliest_expiry": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earliest Expiry"
+          },
           "size_bytes": {
             "minimum": 0.0,
             "title": "Size Bytes",
@@ -1570,6 +1586,81 @@
           "cookie_count"
         ],
         "title": "YouTubeCookieStatus",
+        "type": "object"
+      },
+      "YouTubeProviderStatus": {
+        "description": "Local prerequisites only, without a live YouTube request.",
+        "properties": {
+          "deno_available": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deno Available"
+          },
+          "mode": {
+            "enum": [
+              "bgutil-script",
+              "bgutil-http",
+              "off",
+              "invalid"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "plugin_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plugin Version"
+          },
+          "script_present": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script Present"
+          },
+          "server_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server Version"
+          },
+          "versions_match": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Versions Match"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "YouTubeProviderStatus",
         "type": "object"
       }
     }

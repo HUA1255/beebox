@@ -211,6 +211,10 @@ def _classify_download_error(
         )
     ):
         return DownloadNetworkError(message)
+    if "not a bot" in lowered or "not a robot" in lowered:
+        return LoginRequiredError(
+            "YouTube verification required. Check youtube_provider in /v1/health before retrying."
+        )
     if "not a valid url" in lowered or "invalid url" in lowered:
         return InvalidUrlError(message)
     if "unsupported url" in lowered:
@@ -222,7 +226,6 @@ def _classify_download_error(
             "sign in",
             "sign-in",
             "cookies",
-            "not a bot",
             "age-restricted",
             "age restricted",
             "confirm your age",

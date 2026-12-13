@@ -21,6 +21,7 @@ from backend.services import gpu_queue
 from backend.services import platform as platform_service
 from backend.services import video_platform
 from backend.services.process_utils import no_window_kwargs
+from backend.services.video_platform.youtube import provider_status
 from backend.v1.auth import is_authenticated
 from backend.v1.schemas import GpuState, HealthResponse, QueueState
 
@@ -125,6 +126,7 @@ def health(request: Request) -> HealthResponse:
             current_job_kind=queue.current_job_kind if authenticated else None,
         ),
         gpu=_gpu_state(),
+        youtube_provider=provider_status(),
         yt_dlp_version=video_platform.yt_dlp_version(),
         bilibili_login=bilibili_login.login_status().state,
     )

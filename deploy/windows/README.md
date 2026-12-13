@@ -305,6 +305,10 @@ Get-Content C:\BeeBox\secrets\settings.env | Select-String BEEBOX_API_TOKEN
 
 ## YouTube 免登录与年龄限制 cookie
 
+遇到人机验证，先在控制台“平台凭证”页或 `/v1/health` 的 `youtube_provider` 查看模式。脚本模式需要找到 Deno、脚本入口和配套版本的插件。检查 `script_present`、`deno_available`、`versions_match`，未知版本不代表匹配。HTTP 模式需另查服务连通性。健康接口仅检查本地组件，不向 YouTube 发请求，也不保证视频可用。
+
+确需登录时，按 [yt-dlp 的说明](https://github.com/yt-dlp/yt-dlp/wiki/Extractors#exporting-youtube-cookies) 准备本人账号的 YouTube 专用文件。在受信任的控制台中选择、拖入文件或粘贴内容，确认后上传。不要分享凭证。最早到期日期只统计有明确期限的条目，不代表整个登录的有效期。
+
 YouTube 默认不需要登录。`uv.lock` 锁定 `bgutil-ytdlp-pot-provider==2.0.2` 插件（GPL-3.0，与项目许可证一致；见 `THIRD_PARTY_NOTICES.md`），PO token 由 bgutil provider 的 Deno 脚本模式生成。这种方式不需要 Docker，也不需要额外的 Windows 服务。
 
 首次安装后，把 provider 检出到固定目录，并让 provider 与插件保持同一版本：

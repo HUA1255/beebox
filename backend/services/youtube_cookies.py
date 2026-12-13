@@ -47,6 +47,7 @@ class YouTubeCookieInfo:
     size_bytes: int
     cookie_count: int
     updated_at: datetime | None
+    earliest_expiry: datetime | None = None
 
 
 def cookie_file_path() -> Path:
@@ -140,6 +141,24 @@ def store_cookie(content: bytes) -> YouTubeCookieInfo:
     return cookie_status()
 
 
+def _earliest_expiry(content: bytes) -> datetime | None:
+    earliest = None
+    for line in content.splitlines():
+        if line.startswith(b"#") and not line.startswith(b"#HttpOnly_"):
+            continue
+        parts = line.split(b"\t")
+        if len(parts) != 7 or not parts[4].isdigit():
+            continue
+        try:
+            stamp = int(parts[4])
+            if stamp > 0:
+                value = datetime.fromtimestamp(stamp, UTC)
+                earliest = min(value, earliest) if earliest else value
+        except (ValueError, OverflowError, OSError):
+            continue
+    return earliest
+
+
 def cookie_status() -> YouTubeCookieInfo:
     """The stored cookie jar's non-secret metadata."""
     path = cookie_file_path()
@@ -151,15 +170,19 @@ def cookie_status() -> YouTubeCookieInfo:
         return YouTubeCookieInfo(False, 0, 0, None)
 
     count = 0
+    earliest = None
     if stat.st_size <= MAX_COOKIE_BYTES:
         try:
-            count = count_cookies(path.read_bytes())
+            content = path.read_bytes()
+            count = count_cookies(content)
+            earliest = _earliest_expiry(content)
         except (OSError, YouTubeCookieError):
             count = 0
     return YouTubeCookieInfo(
         configured=True,
         size_bytes=stat.st_size,
         cookie_count=count,
+        earliest_expiry=earliest,
         updated_at=datetime.fromtimestamp(stat.st_mtime, UTC),
     )
 
