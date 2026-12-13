@@ -158,9 +158,9 @@ def _tracks(
     return tuple(tracks)
 
 
-def _retry_delay(attempt: int) -> int:
+def _retry_delay(n: int) -> int:
     """Bound time spent waiting between transport retries."""
-    return 2 ** min(3, max(0, attempt - 1))
+    return 2 ** min(3, max(0, n))
 
 
 def _classify_download_error(

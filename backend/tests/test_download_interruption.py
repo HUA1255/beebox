@@ -28,4 +28,4 @@ def test_retries_are_bounded_and_allow_range_resume():
     assert options["continuedl"]
     assert options["retries"] == 5
     delay = options["retry_sleep_functions"]["http"]
-    assert [delay(i) for i in range(1, 6)] == [1, 2, 4, 8, 8]
+    assert [delay(n=i) for i in range(5)] == [1, 2, 4, 8, 8]
