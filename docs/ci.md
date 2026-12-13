@@ -1,6 +1,12 @@
 # 持续集成
 
-本仓库的 CI 定义在 `.github/workflows/ci.yml`，跑四个 job：`backend tests (windows-latest)`、`console build (windows-latest)`、`console smoke (windows-latest)` 与 `deploy scripts (windows-latest)`。每个 PR 都会触发，工作流名称是 `Backend CI`。把它设为默认分支的必过检查需要在 GitHub 仓库设置里完成，见文末。
+本仓库的 CI 定义在 `.github/workflows/ci.yml`，完整检查包含四个 Windows job：`backend tests (windows-latest)`、`console build (windows-latest)`、`console smoke (windows-latest)` 与 `deploy scripts (windows-latest)`。每个 PR 都会触发，工作流名称是 `Backend CI`。把它设为默认分支的必过检查需要在 GitHub 仓库设置里完成，见文末。
+
+## 文档改动
+
+每个 PR 先由 `changes` 比较分支与基线的共同祖先。只有所有路径都以 `.md` 结尾或位于 `docs/` 下时，才跳过四个 Windows job，改跑 `docs check`，只验证版本一致性。文件改名同时检查原路径和新路径。手动触发和混合改动都跑完整检查。
+
+不使用 `paths-ignore`，否则工作流未触发时必需检查会一直等待。四项必需检查保留原名称，由 job 条件决定是否跳过。轻量检查未列入分支保护，合并文档前也要确认它通过。
 
 ## 工作流做什么
 

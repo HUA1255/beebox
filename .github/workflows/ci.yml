@@ -12,7 +12,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+
+          docs_only = False
+          if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+              ref = os.environ["BASE"] + "..." + os.environ["HEAD_SHA"]
+              diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", ref])
+              paths = diff.split(b"\0")[:-1]
+              docs_only = bool(paths) and all(
+                  path.endswith(b".md") or path.startswith(b"docs/") for path in paths
+              )
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"docs_only={str(docs_only).lower()}", file=output)
+          PY
+
+  docs-check:
+    name: docs check
+    needs: changes
+    if: needs.changes.outputs.docs_only == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.12.3"
+          python-version: "3.12"
+          enable-cache: false
+      - run: uv run --no-project --with pytest python -m pytest backend/tests/test_version_consistency.py -q -p no:cacheprovider --noconftest
+
   backend-tests:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: backend tests (windows-latest)
     runs-on: windows-latest
     timeout-minutes: 45
@@ -50,6 +96,8 @@ jobs:
         run: uv run pytest backend/tests -q --no-header -p no:cacheprovider
 
   console-build:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: console build (windows-latest)
     runs-on: windows-latest
     timeout-minutes: 15
@@ -97,7 +145,8 @@ jobs:
 
   console-smoke:
     name: console smoke (windows-latest)
-    needs: console-build
+    needs: [changes, console-build]
+    if: needs.changes.outputs.docs_only != 'true'
     runs-on: windows-latest
     timeout-minutes: 35
     env:
@@ -173,6 +222,8 @@ jobs:
           retention-days: 7
 
   deploy-scripts:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: deploy scripts (windows-latest)
     runs-on: windows-latest
     timeout-minutes: 10
