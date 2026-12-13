@@ -8,6 +8,16 @@
 
 不使用 `paths-ignore`，否则工作流未触发时必需检查会一直等待。四项必需检查保留原名称，由 job 条件决定是否跳过。轻量检查未列入分支保护，合并文档前也要确认它通过。
 
+### 在本地复现文档检查
+
+在仓库根目录运行下列命令。它使用独立的 pytest 环境，不安装推理依赖。
+
+```bash
+uv run --no-project --with pytest python -m pytest backend/tests/test_version_consistency.py -q -p no:cacheprovider --noconftest
+```
+
+如果检查列出不一致的位置，先对照 `pyproject.toml` 的项目版本，检查中英文 README 徽章、部署示例和最新的变更记录。不要改历史版本条目。若文档 PR 意外触发完整检查，检查是否有文件从代码目录移入 `docs/`，或同时提交了构建产物。
+
 ## 工作流做什么
 
 ### backend tests
