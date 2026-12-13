@@ -164,7 +164,7 @@ def test_refresh_interval_is_configurable_from_the_environment(
 
 
 @pytest.mark.parametrize("outcome", ["failed", "expired"])
-def test_failed_or_invalid_refresh_flips_health_to_expired(
+def test_only_rejected_login_flips_health_to_expired(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
     secrets = tmp_path / "secrets"
@@ -187,7 +187,12 @@ def test_failed_or_invalid_refresh_flips_health_to_expired(
     assert result.state == outcome
     health = client.get("/v1/health")
     assert health.status_code == 200, health.text
-    assert health.json()["bilibili_login"] == "expired"
+    assert health.json()["bilibili_login"] == ("expired" if outcome == "expired" else "valid")
+    if outcome == "failed":
+        assert refresh.tick(now=result.checked_at + 59) is None
+        assert refresh.tick(now=result.checked_at + 60).state == "failed"
+        assert refresh.tick(now=result.checked_at + 179) is None
+        assert refresh.tick(now=result.checked_at + 180).state == "failed"
     assert "The platform rejected the refresh" not in health.text
 
 
@@ -277,13 +282,13 @@ def test_job_that_needs_login_fails_instead_of_degrading_to_asr(
     client = _build_video_client(tmp_path, monkeypatch, secrets_dir=secrets)
     assert client.get("/v1/health").json()["bilibili_login"] == "valid"
 
-    # A failed daily refresh makes the stored login invalid.
+    # An explicit rejection makes the stored login invalid.
     refresh = BilibiliRefreshService(
-        refresh_client_factory=lambda: FakeBilibiliRefreshClient(outcome="failed"),
+        refresh_client_factory=lambda: FakeBilibiliRefreshClient(outcome="expired"),
         clock=lambda: 1_700_000_000.0,
         interval_seconds=DAY_SECONDS,
     )
-    assert refresh.run_once().state == "failed"
+    assert refresh.run_once().state == "expired"
     assert client.get("/v1/health").json()["bilibili_login"] == "expired"
 
     finished = _create_and_wait(
@@ -626,7 +631,7 @@ def test_app_lifespan_runs_the_daily_check(
         tmp_path,
         monkeypatch,
         secrets_dir=secrets,
-        fake_refresh={"outcome": "failed"},
+        fake_refresh={"outcome": "expired"},
     )
     monkeypatch.setenv("BEEBOX_BILIBILI_REFRESH_INTERVAL_SECONDS", "0.05")
 

@@ -24,6 +24,7 @@ import os
 from backend.services.bilibili_login.client import (
     DEFAULT_LOGIN_TIMEOUT_SECONDS,
     _AsyncRunner,
+    credential_cookies,
 )
 from backend.services.bilibili_login.cookies import (
     LOGIN_SOURCE_WEB,
@@ -102,17 +103,17 @@ class BilibiliApiRefreshClient:
             return RefreshPoll(status=REFRESH_VALID)
         if await credential.check_refresh():
             await credential.refresh()
-            return RefreshPoll(status=REFRESH_REFRESHED, cookies=self._cookies(credential))
-        return RefreshPoll(status=REFRESH_VALID, cookies=self._cookies(credential))
-
-    @staticmethod
-    def _cookies(credential) -> dict[str, str]:
-        cookies = credential.get_cookies()
-        return {
-            str(name): value
-            for name, value in cookies.items()
-            if isinstance(value, str) and value
-        }
+            rotated = credential_cookies(credential)
+            if not all(rotated.get(k) for k in ("SESSDATA", "bili_jct", "DedeUserID", "ac_time_value")):
+                return RefreshPoll(status=REFRESH_FAILED)
+            try:
+                valid = await credential.check_valid()
+            except Exception:
+                return RefreshPoll(status=REFRESH_FAILED, cookies=rotated)
+            if not valid:
+                return RefreshPoll(status=REFRESH_EXPIRED)
+            return RefreshPoll(status=REFRESH_REFRESHED, cookies=rotated)
+        return RefreshPoll(status=REFRESH_VALID)
 
 
 __all__ = ["BilibiliApiRefreshClient"]

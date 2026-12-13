@@ -171,7 +171,7 @@ class FakeBilibiliRefreshClient:
          "failure": "text shown to the operator"}
 
     ``valid`` keeps the stored cookies, ``refreshed`` replaces them with the
-    configured ones, and ``expired``/``failed`` invalidate the login. The
+    configured ones, ``expired`` invalidates the login and ``failed`` schedules a retry. The
     default is ``valid`` with the cookies already on disk, so a fake login
     without refresh configuration never rewrites the credential.
     """

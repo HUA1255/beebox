@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { AUTH, login } from "./support";
+import { AUTH, login, TOKEN } from "./support";
 
 // Ticket #52: the credentials page completes a Bilibili QR login and accepts a
 // YouTube cookie file. The smoke server seeds an expired Bilibili credential
@@ -22,6 +22,22 @@ const YOUTUBE_COOKIE =
   `.youtube.com\tTRUE\t/\tTRUE\t2147483647\tSID\t${YOUTUBE_COOKIE_SECRET}\n`;
 
 test.describe("控制台凭证页", () => {
+  test("扫码快捷入口通过鉴权后只生成一次二维码", async ({ page }) => {
+    let starts = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/v1/bilibili/login")) starts++;
+    });
+    await page.goto("/console/credentials?scan=bilibili");
+    await page.getByTestId("login-token").fill(TOKEN);
+    expect(starts).toBe(0);
+    await page.getByTestId("login-submit").click();
+    await expect(page.getByTestId("credentials-qr-image")).toBeVisible();
+    await expect(page).toHaveURL(/\/console\/credentials$/);
+    await page.getByTestId("credentials-qr-cancel").click();
+    await expect(page.getByTestId("credentials-session-status")).toHaveText("已取消");
+    expect(starts).toBe(1);
+  });
+
   test("B 站登录失效有明显提示，扫码确认后与健康检查一致", async ({ page, request }) => {
     const consoleLines: string[] = [];
     page.on("console", (message) => consoleLines.push(message.text()));

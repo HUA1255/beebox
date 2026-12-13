@@ -29,7 +29,8 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
     try {
       await validateToken(candidate);
       onAuthenticated(candidate);
-      navigate("/jobs", { replace: true });
+      const target = searchParams.get("scan") === "bilibili" ? "/credentials?scan=bilibili" : "/jobs";
+      navigate(target, { replace: true });
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 401) {
         setError("token 不正确，请检查 BEEBOX_API_TOKEN 后重试。");

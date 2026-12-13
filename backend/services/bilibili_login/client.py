@@ -3,7 +3,7 @@
 Two implementations ship, selected by ``BEEBOX_BILIBILI_LOGIN``:
 
 ``real`` (default)
-    ``bilibili-api-python==17.4.2`` (pinned, ADR-0012). Imported lazily so the
+    ``bilibili-api-python==17.4.2`` (pinned, ADR-0015). Imported lazily so the
     fake client and the test suite never need it installed.
 ``fake``
     Scripted states and fixed cookie values from ``BEEBOX_BILIBILI_LOGIN_FAKE``;
@@ -66,6 +66,7 @@ class LoginPoll:
     status: str
     detail: str | None = None
     cookies: dict[str, str] | None = None
+    source: str = "tv"
 
 
 #: Cookie names yt-dlp reads, in Bilibili's canonical capitalisation.
@@ -147,7 +148,16 @@ def get_login_client() -> BilibiliLoginClient:
 
         return FakeBilibiliLoginClient.from_environment()
     if name in {BILIBILI_LOGIN_REAL, "bilibili-api", "bilibili"}:
-        return BilibiliApiLoginClient()
+        channel = os.environ.get("BEEBOX_BILIBILI_CHANNEL", "web").strip().lower()
+        if channel == "tv":
+            return BilibiliApiLoginClient()
+        if channel != "web":
+            raise BilibiliLoginUnavailableError("Expected web or tv login channel")
+        try:
+            from backend.services.bilibili_login.web import WebLoginClient
+        except ImportError:
+            raise BilibiliLoginUnavailableError("Web QR dependencies unavailable") from None
+        return WebLoginClient()
     raise BilibiliLoginUnavailableError(
         f"Unsupported Bilibili login implementation {name!r}; "
         f"expected {BILIBILI_LOGIN_REAL!r} or {BILIBILI_LOGIN_FAKE!r}"

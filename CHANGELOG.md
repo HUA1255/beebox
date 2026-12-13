@@ -4,6 +4,10 @@ All notable BeeBox changes are documented here. The format follows Keep a Change
 
 ## [Unreleased]
 
+### Changed
+
+- New Bilibili scans default to Web login with scheduled renewal when due. Keep TV as an opt-in fallback, retry inconclusive checks, and open the QR flow from a Windows shortcut (#51).
+
 ## [1.0.4] - 2026-11-28
 
 ### Fixed
