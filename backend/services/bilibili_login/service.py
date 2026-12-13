@@ -23,7 +23,7 @@ from backend.services.bilibili_login.client import (
     BilibiliLoginError,
     get_login_client,
 )
-from backend.services.bilibili_login.cookies import LOGIN_SOURCE_TV, write_cookie_file
+from backend.services.bilibili_login.cookies import credential_lock, write_cookie_file
 
 _COOKIE_WRITE_FAILED_DETAIL = "The Bilibili login credential could not be stored"
 
@@ -86,13 +86,8 @@ class BilibiliLoginService:
                 return self._snapshot()
             if outcome.status == LOGIN_CONFIRMED:
                 try:
-                    # The QR client speaks the TV channel (ADR-0012, ticket
-                    # #68); record that provenance so the daily check only
-                    # validates this credential instead of sending its
-                    # app-scoped refresh token to the web refresh endpoint.
-                    write_cookie_file(
-                        dict(outcome.cookies or {}), source=LOGIN_SOURCE_TV
-                    )
+                    with credential_lock:
+                        write_cookie_file(dict(outcome.cookies or {}), source=outcome.source)
                 except (OSError, ValueError):
                     self._discard_client()
                     self._state = LOGIN_FAILED

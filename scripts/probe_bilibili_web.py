@@ -5,52 +5,13 @@ the session. A successful check without a refresh does not prove renewal.
 """
 import asyncio
 import logging
-from urllib.parse import parse_qs, urlsplit
-
-import aiohttp
-from bilibili_api import Credential
-from bilibili_api.login_v2 import API, Api
-from bilibili_api.utils.network import HEADERS
-
-WEB = API["qrcode"]["web"]
-FIELDS = ("SESSDATA", "bili_jct", "DedeUserID")
+from backend.services.bilibili_login.web import authorize, generate, poll
 
 
-async def callback(url):
-    # Do not follow arbitrary redirects or transfer the ticket to another host.
-    async with aiohttp.ClientSession(headers=HEADERS) as session:
-        async with session.get(url, allow_redirects=False) as response:
-            print("callback_http", response.status, flush=True)
-            if response.status not in (200, 302):
-                raise ValueError("callback rejected")
-            return {k: response.cookies[k].value for k in FIELDS if k in response.cookies}
-
-
-async def complete(data, exchange=callback):
-    if data.get("code") != 0:
-        return "unexpected_status"
-    url = data.get("url", "")
-    parsed = urlsplit(url)
-    query = parse_qs(parsed.query)
-    if parsed.scheme != "https" or parsed.fragment:
-        return "unexpected_callback"
-    if parsed.netloc == "passport.biligame.com" and parsed.path == "/x/passport-login/web/crossDomain":
-        if len(query.get("ticket", [])) != 1:
-            return "missing_ticket"
-        values = await exchange(url)
-    elif parsed.netloc == "passport.bilibili.com" and parsed.path == "/x/passport-login/web/crossDomain":
-        values = {k: query[k][0] for k in FIELDS if k in query}
-    else:
-        return "unexpected_callback"
-    if not all(values.get(k) for k in FIELDS):
-        return "incomplete_login"
-    cred = Credential(sessdata=values["SESSDATA"], bili_jct=values["bili_jct"],
-                      dedeuserid=values["DedeUserID"], ac_time_value=data.get("refresh_token"))
-    print("check_valid", flush=True)
-    if not await cred.check_valid():
-        return "login_rejected"
-    if not cred.ac_time_value:
-        return "valid_without_refresh_token"
+async def complete(data):
+    cred = await authorize(data)
+    if isinstance(cred, str):
+        return cred
     print("check_refresh", flush=True)
     if not await cred.check_refresh():
         return "valid_not_due"
@@ -61,18 +22,13 @@ async def complete(data, exchange=callback):
 
 async def probe(show, status):
     status("正在获取二维码", "generate")
-    result = await Api(credential=Credential(), **WEB["get_qrcode_and_token"]).result
-    link = urlsplit(result["url"])
-    if link.scheme != "https" or link.netloc not in ("account.bilibili.com", "passport.bilibili.com"):
-        return "unexpected_qr"
-    show(result["url"])
+    url, key = await generate()
+    show(url)
     status("请用哔哩哔哩 App 扫码", "waiting")
     async with asyncio.timeout(180):
         while True:
             await asyncio.sleep(2)
-            data = await Api(credential=Credential(), **WEB["get_events"]).update_params(
-                qrcode_key=result["qrcode_key"]
-            ).result
+            data = await poll(key)
             code = data.get("code")
             if code == 86101:
                 continue

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -32,13 +33,15 @@ from backend.services.video_platform.models import (
     LoginStatus,
 )
 
+credential_lock = threading.Lock()
+
 COOKIE_FILENAME = "bilibili-cookies.txt"
 # Written by a failed daily refresh (ticket #47): ``login_status`` then reports
 # ``expired`` even while the cookie file's own timestamp is still in range. The
 # marker holds no credential.
 INVALID_MARKER_FILENAME = "bilibili-login-invalid"
 # Which login channel produced the stored credential (ticket #68). The console
-# QR login uses the TV channel, whose refresh token is app-scoped and cannot be
+# QR login also supports the TV channel, whose refresh token is app-scoped and cannot be
 # renewed through the web cookie endpoint (ADR-0012). The marker holds one word
 # and no credential.
 LOGIN_SOURCE_FILENAME = "bilibili-login-source"
@@ -160,9 +163,12 @@ def write_cookie_file(
     exception, log record and return value.
     """
     if source is not None:
-        # Record provenance before committing the credential so a credential on
-        # disk always has the marker that explains how to renew it.
-        write_login_source(source)
+        if source not in LOGIN_SOURCE_CHANNELS:
+            raise ValueError("Unsupported login source")
+        # Fail closed across a crash between the two file replacements:
+        # never present a TV credential to the Web refresh endpoint.
+        if source == LOGIN_SOURCE_TV:
+            write_login_source(source)
     path = cookie_file_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     expiry = int(expires_at if expires_at is not None else time.time() + COOKIE_TTL_SECONDS)
@@ -190,6 +196,8 @@ def write_cookie_file(
         os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
+    if source == LOGIN_SOURCE_WEB:
+        write_login_source(source)
     # A credential that just came from the platform is authoritative again.
     clear_login_invalid()
     return path

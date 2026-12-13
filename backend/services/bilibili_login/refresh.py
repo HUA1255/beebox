@@ -4,11 +4,10 @@ The service checks the stored login once a day through the platform boundary:
 it asks the client whether the credential is still valid and, when the
 platform says a refresh is due and the credential is web-sourced, writes the
 renewed cookie atomically back to the same write-only file yt-dlp reads. A
-login that is still valid is left untouched. TV-sourced credentials (the only
-channel the QR login uses now) are validity-checked only, because their
+login that is still valid is left untouched. TV credentials only support
+validity checks because their
 app-scoped refresh token does not work with the web refresh endpoint; when the
-platform rejects one the operator re-scans. A rejected login or a failed
-refresh is never papered over:
+platform rejects one the operator re-scans. A rejected login is never papered over:
 :func:`backend.services.bilibili_login.login_status` then reports ``expired``
 and jobs that need the login fail with ``VIDEO_LOGIN_REQUIRED``.
 
@@ -33,8 +32,10 @@ from backend.services.bilibili_login.client import (
 )
 from backend.services.bilibili_login.cookies import (
     clear_login_invalid,
+    credential_lock,
     mark_login_invalid,
     read_cookies,
+    read_login_source,
     write_cookie_file,
 )
 
@@ -72,7 +73,7 @@ class BilibiliRefreshUnavailableError(BilibiliLoginError):
 class RefreshPoll:
     """One answer from the platform: whether the login is valid and its cookies.
 
-    ``cookies`` is only populated for ``valid`` and ``refreshed``; it is a
+    ``cookies`` is also retained if verification fails after rotation. It is a
     credential and never leaves the refresh service.
     """
 
@@ -119,7 +120,7 @@ def get_refresh_client() -> BilibiliRefreshClient:
     if name in {BILIBILI_REFRESH_REAL, "bilibili-api", "bilibili"}:
         from backend.services.bilibili_login.refresh_api import BilibiliApiRefreshClient
 
-        return BilibiliApiRefreshClient()
+        return BilibiliApiRefreshClient(source=read_login_source())
     raise BilibiliRefreshUnavailableError(
         f"Unsupported Bilibili refresh implementation {name!r}; "
         f"expected {BILIBILI_REFRESH_REAL!r} or {BILIBILI_REFRESH_FAKE!r}"
@@ -150,6 +151,7 @@ class BilibiliRefreshService:
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._next_due_at: float | None = None
+        self._retry_delay = 60.0
         self._last: RefreshOutcome | None = None
 
     # -- lifecycle ---------------------------------------------------------
@@ -196,7 +198,13 @@ class BilibiliRefreshService:
         with self._lock:
             outcome = self._check(moment)
             self._last = outcome
-            self._next_due_at = moment + self._interval_seconds
+            delay = self._interval_seconds
+            if outcome.state == REFRESH_FAILED:
+                delay = min(delay, self._retry_delay)
+                self._retry_delay = min(3600.0, 2 * self._retry_delay)
+            else:
+                self._retry_delay = 60.0
+            self._next_due_at = moment + delay
         return outcome
 
     @property
@@ -207,7 +215,8 @@ class BilibiliRefreshService:
         return float(self._clock() if now is None else now)
 
     def _check(self, moment: float) -> RefreshOutcome:
-        cookies = read_cookies()
+        with credential_lock:
+            cookies = read_cookies()
         if not cookies:
             return RefreshOutcome(
                 state=REFRESH_ABSENT,
@@ -216,6 +225,13 @@ class BilibiliRefreshService:
             )
 
         poll = self._poll(cookies)
+        with credential_lock:
+            if cookies != read_cookies():
+                # A newer QR login won while the network request was pending.
+                return RefreshOutcome(state=REFRESH_FAILED, checked_at=moment)
+            return self._apply(poll, moment)
+
+    def _apply(self, poll: RefreshPoll, moment: float) -> RefreshOutcome:
         status = poll.status if poll.status in REFRESH_STATES else REFRESH_FAILED
         if status == REFRESH_VALID:
             # A valid login needs no renewal: leave the credential file exactly
@@ -225,10 +241,12 @@ class BilibiliRefreshService:
             # confirm the login, so a stale failed-refresh marker goes away.
             self._clear_invalid()
             return RefreshOutcome(state=REFRESH_VALID, checked_at=moment)
-        if status == REFRESH_REFRESHED:
+        if status == REFRESH_REFRESHED or (status == REFRESH_FAILED and poll.cookies):
+            # Rotation may have invalidated the old login before a network
+            # error during revalidation. Preserve the new values for retry.
             updated = {
                 name: value
-                for name, value in (poll.cookies or cookies).items()
+                for name, value in (poll.cookies or {}).items()
                 if isinstance(name, str) and isinstance(value, str) and value
             }
             try:
@@ -236,29 +254,33 @@ class BilibiliRefreshService:
                     raise ValueError("empty credential")
                 write_cookie_file(updated)
             except (OSError, ValueError):
-                self._invalidate()
                 return RefreshOutcome(
                     state=REFRESH_FAILED,
                     detail="The refreshed Bilibili credential could not be stored",
                     checked_at=moment,
                 )
+            if status == REFRESH_FAILED:
+                return RefreshOutcome(state=status, checked_at=moment)
             return RefreshOutcome(
                 state=REFRESH_REFRESHED, refreshed=True, checked_at=moment
             )
 
-        self._invalidate()
         detail = poll.detail
         if status == REFRESH_EXPIRED:
+            self._invalidate()
             detail = detail or "The Bilibili login is no longer valid"
             logger.warning("Bilibili login refresh reported an invalid login")
         else:
             detail = detail or "The Bilibili login could not be refreshed"
-            logger.warning("Bilibili login refresh failed: %s", detail)
+            logger.warning("Bilibili login check failed; retry scheduled")
         return RefreshOutcome(state=status, detail=detail, checked_at=moment)
 
     def _poll(self, cookies: dict[str, str]) -> RefreshPoll:
         try:
-            client = self._client_factory()
+            with credential_lock:
+                if cookies != read_cookies():
+                    return RefreshPoll(status=REFRESH_FAILED)
+                client = self._client_factory()
         except BilibiliLoginError as exc:
             return RefreshPoll(status=REFRESH_FAILED, detail=exc.message)
         except Exception:
