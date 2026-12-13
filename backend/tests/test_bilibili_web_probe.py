@@ -1,6 +1,6 @@
 """Offline checks for the isolated Web login experiment."""
 import asyncio
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 
@@ -8,6 +8,20 @@ from scripts import probe_bilibili_web as probe
 
 CALLBACK = "https://passport.biligame.com/x/passport-login/web/crossDomain?ticket=example"
 FIELDS = {name: "example" for name in probe.FIELDS}
+
+
+def test_callback_uses_library_headers_without_following_redirects(monkeypatch, capsys):
+    session = MagicMock()
+    client = MagicMock()
+    session.return_value.__aenter__.return_value = client
+    client.get.return_value.__aenter__.return_value = Mock(
+        status=302, cookies={key: Mock(value=value) for key, value in FIELDS.items()}
+    )
+    monkeypatch.setattr(probe.aiohttp, "ClientSession", session)
+    assert asyncio.run(probe.callback(CALLBACK)) == FIELDS
+    session.assert_called_once_with(headers=probe.HEADERS)
+    client.get.assert_called_once_with(CALLBACK, allow_redirects=False)
+    assert capsys.readouterr().out.strip() == "callback_http 302"
 
 
 @pytest.mark.parametrize("url", [

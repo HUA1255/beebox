@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 import aiohttp
 from bilibili_api import Credential
 from bilibili_api.login_v2 import API, Api
+from bilibili_api.utils.network import HEADERS
 
 WEB = API["qrcode"]["web"]
 FIELDS = ("SESSDATA", "bili_jct", "DedeUserID")
@@ -17,8 +18,9 @@ FIELDS = ("SESSDATA", "bili_jct", "DedeUserID")
 
 async def callback(url):
     # Do not follow arbitrary redirects or transfer the ticket to another host.
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(headers=HEADERS) as session:
         async with session.get(url, allow_redirects=False) as response:
+            print("callback_http", response.status, flush=True)
             if response.status not in (200, 302):
                 raise ValueError("callback rejected")
             return {k: response.cookies[k].value for k in FIELDS if k in response.cookies}
@@ -44,12 +46,15 @@ async def complete(data, exchange=callback):
         return "incomplete_login"
     cred = Credential(sessdata=values["SESSDATA"], bili_jct=values["bili_jct"],
                       dedeuserid=values["DedeUserID"], ac_time_value=data.get("refresh_token"))
+    print("check_valid", flush=True)
     if not await cred.check_valid():
         return "login_rejected"
     if not cred.ac_time_value:
         return "valid_without_refresh_token"
+    print("check_refresh", flush=True)
     if not await cred.check_refresh():
         return "valid_not_due"
+    print("renewing", flush=True)
     await cred.refresh()
     return "renewed" if await cred.check_valid() and cred.ac_time_value else "renewal_unverified"
 
