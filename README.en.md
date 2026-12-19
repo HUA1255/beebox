@@ -26,7 +26,7 @@ It runs on a single consumer GPU, and your models and data never leave your mach
 | ⏱️ **Character-level timestamps** | Forced alignment gives every character a start and end time, so subtitles line up exactly with the audio |
 | 🗣️ **Knows who is speaking** | pyannote speaker diarization; every paragraph belongs to exactly one speaker |
 | 📖 **Reads like prose** | Text is split into sentences, then grouped into natural paragraphs per speaker, without changing a single recognised character |
-| 🔗 **Paste a link** | Bilibili, YouTube, single X posts, and Zhihu videos work directly. When Bilibili or YouTube has platform subtitles, results arrive in seconds without touching the GPU; only without subtitles, or when the caller asks for local recognition, is the audio track downloaded and transcribed |
+| 🔗 **Paste a link** | Bilibili, YouTube, single X posts, and Zhihu videos work directly. Usable Bilibili or YouTube subtitles give you results in seconds without touching the GPU. Otherwise, or if you request local recognition, BeeBox downloads and transcribes the audio |
 | 📥 **Direct media URLs too** | Hand over the download URL of an audio or video file and BeeBox fetches and transcribes it; the title, author, platform, and page URL the caller sends are copied into the result as is. Every redirect hop is checked, so it can't be steered into your private network |
 | 💪 **Long recordings survive interruptions** | Long audio is split into chunks and each chunk is saved as it finishes. After a restart, jobs resume from the last chunk and queued jobs stay queued |
 | 🔌 **One API for everything** | A single `/v1` HTTP API: upload, create a job, poll, fetch the result. Scripts, apps, and AI agents can call it directly |
@@ -48,7 +48,7 @@ All numbers come from real material on an RTX 2080 Ti (a modified 22 GB card); t
 
 - **Meeting and lecture notes**: transcribe a long recording in one go, split by speaker, and export Markdown straight into your notes.
 - **Video notes**: turn courses and interviews on Bilibili, YouTube, and Zhihu, and video posts on X, into searchable, quotable text.
-- **Subtitles**: each SRT cue is one sentence, with timing accurate to the character.
+- **Subtitles**: each SRT cue corresponds to a segment. The default recognition model uses character-level alignment to time the cuts.
 - **Giving AI agents ears**: an agent submits jobs through `/v1` and gets back structured results (full text, segments, paragraphs, speakers, source) to summarise, search, or answer questions over.
 
 BeeBox focuses on turning speech into reliable text. Proofreading, translation, and summaries are left to downstream apps or LLMs, which keeps the service small and stable.
@@ -65,7 +65,7 @@ BeeBox focuses on turning speech into reliable text. Proofreading, translation, 
 6. [Roadmap](#roadmap)
 7. [Configuration, API, and development](#configuration-api-and-development)
 
-> How problems were found, judged, and fixed during development is written up in the [fix and decision history](docs/history.md) (in Chinese). `#numbers` in the code and docs refer to issues in the private development repository; the mapping is in that document.
+> The [fix and decision history](docs/history.md) (in Chinese) explains how problems were found and fixed. It maps the issue numbers used before the project went public. Newer numbers refer to this repository.
 
 ---
 
@@ -73,35 +73,44 @@ BeeBox focuses on turning speech into reliable text. Proofreading, translation, 
 
 **Requirements**: Windows 11 x64, an NVIDIA GPU (CUDA-compatible, 16 GB VRAM recommended), [uv](https://docs.astral.sh/uv/) 0.12+, Git for Windows, and ffmpeg / ffprobe. uv provides Python 3.12 from the lock file.
 
-**Production install** (a Windows service that starts at boot and restarts after a crash). Run from the repository root in an elevated PowerShell:
+**Production install** (a Windows service that starts at boot and restarts after a crash). Prepare the models and tools as in step 3 of the [deployment guide](#ai-agent-deployment-guide). Run from the repository root in an elevated PowerShell, substituting your own paths.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1 -ModelRoot D:\BeeBoxModels
+powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1 `
+  -ModelRoot '<ModelRoot>' -FfmpegSource '<ffmpeg.zip>' -DenoSource '<deno.zip>'
 Invoke-RestMethod http://127.0.0.1:17494/v1/health
 ```
 
-**Transcribe your first recording**:
+**Transcribe your first recording**. After installation, set `BEEBOX_API_TOKEN` with the last command in step 5 and check the recognition model in step 6. Run the commands below in the same PowerShell window, replacing `meeting.m4a` with your recording.
 
 ```powershell
 $h = @{ Authorization = "Bearer $env:BEEBOX_API_TOKEN" }
-$file = curl.exe -s -H "Authorization: Bearer $env:BEEBOX_API_TOKEN" -F "file=@meeting.m4a" http://127.0.0.1:17494/v1/files | ConvertFrom-Json
+$file = curl.exe -fsS -H "Authorization: Bearer $env:BEEBOX_API_TOKEN" -F "file=@meeting.m4a" http://127.0.0.1:17494/v1/files | ConvertFrom-Json
+if (-not $file.id) { throw "Upload failed" }
 $job = Invoke-RestMethod -Method Post -Headers $h -ContentType 'application/json' `
-  -Body (@{ source = @{ type = 'file'; file_id = $file.id } } | ConvertTo-Json) http://127.0.0.1:17494/v1/jobs
-Invoke-RestMethod -Headers $h http://127.0.0.1:17494/v1/jobs/$($job.id)            # poll until succeeded
-Invoke-RestMethod -Headers $h http://127.0.0.1:17494/v1/jobs/$($job.id)/exports/md # download Markdown
+  -Body (@{ source = @{ type = 'file'; file_id = $file.id } } | ConvertTo-Json) http://127.0.0.1:17494/v1/jobs -ErrorAction Stop
+$url = "http://127.0.0.1:17494/v1/jobs/$($job.id)"
+do {
+  Start-Sleep -Seconds 2
+  $job = Invoke-RestMethod -Headers $h -Uri $url -ErrorAction Stop
+} while ($job.status -in 'queued', 'running')
+if ($job.status -ne 'succeeded') { throw "$($job.status) $($job.error_code)" }
+Invoke-RestMethod -Headers $h -Uri "$url/exports/md" -OutFile meeting.md
 ```
 
-For a media link, set `source` to `@{ type = 'url'; url = 'https://www.bilibili.com/video/BV...' }` (Bilibili and YouTube prefer platform subtitles by default; to force local recognition, add `options = @{ prefer = 'asr' }` next to `source` in the request body). For a direct media URL, use `@{ type = 'direct'; url = 'https://.../talk.mp3'; title = '...' }`. You can also open `http://127.0.0.1:17494/console` to upload files, paste links, and watch progress and results.
+For a media link, skip the upload and set `source` to `@{ type = 'url'; url = 'https://www.bilibili.com/video/BV...' }`. Bilibili and YouTube prefer platform subtitles by default. For Bilibili, sign in with the QR code in the console first. To transcribe the audio directly, add `options = @{ prefer = 'asr' }` alongside `source` in the request body. This also lets you try Bilibili audio available without signing in.
 
-**Development or a quick run**:
+You can also open `http://127.0.0.1:17494/console` to upload files, paste platform links, and watch progress and results. Submit direct media URLs through the API with `source` set to `@{ type = 'direct'; url = 'https://.../talk.mp3'; title = '...' }`.
+
+**Development or a quick run**. When developing on the production machine, follow the [development instance instructions](deploy/windows/README.md#开发实例d3) to make the shared model directory read-only. Start the separate instance on port `17495` from a non-elevated PowerShell.
 
 ```powershell
 uv sync --frozen
-$env:BEEBOX_DATA_DIR = "D:\beebox-data"
-uv run python -m backend.server --host 127.0.0.1 --port 17494
+powershell -ExecutionPolicy Bypass -File .\deploy\windows\dev-instance.ps1 -Action Start -ModelRoot '<ModelRoot>'
+powershell -ExecutionPolicy Bypass -File .\deploy\windows\dev-instance.ps1 -Action Status -ModelRoot '<ModelRoot>'
 ```
 
-Install parameters, directory layout, upgrades, and rollback are covered in [deploy/windows/README.md](deploy/windows/README.md) (in Chinese).
+On a separate machine, run `uv run python -m backend.server --host 127.0.0.1 --port 17494` after `uv sync --frozen` for a quick local session. Install parameters, directory layout, upgrades, and rollback are covered in [deploy/windows/README.md](deploy/windows/README.md) (in Chinese).
 
 ---
 
@@ -117,7 +126,7 @@ Open the agent on the target Windows machine and give it this:
 Please deploy BeeBox (https://github.com/HUA1255/beebox) on this Windows 11 machine.
 First read the "AI agent deployment guide" in README.en.md and deploy/windows/README.md in full, then follow the steps.
 Rules:
-1. Before any step that needs administrator rights, registers or changes a system service, or downloads several GB, tell me what you will do and wait for my confirmation.
+1. Ask me before any step that needs administrator rights or downloads several GB. Leave commands that register, start, stop, or remove Windows services for me to run.
 2. Confirm every step with the check described in the guide. If something fails, read the logs to find the cause; do not skip or work around a check.
 3. Never print, log, or commit the token in secrets\settings.env or any cookie.
 4. When done, report the installed version, the service status, the model status, and the result of the test job.
@@ -144,7 +153,7 @@ Check: every command above produces normal output. If uv or Git is missing, tell
 ```powershell
 git clone https://github.com/HUA1255/beebox.git
 cd beebox
-$tag = git describe --tags --abbrev=0
+$tag = git describe --tags '--abbrev=0'
 git checkout $tag
 ```
 
@@ -153,13 +162,13 @@ Check: `git status` is clean and `$tag` looks like `v1.0.5`.
 **3. Prepare external tools and models**
 
 - ffmpeg / ffprobe: a directory or zip containing `ffmpeg.exe` and `ffprobe.exe`.
-- Deno 2.4.3+: a directory or zip containing `deno.exe` (needed for video links).
-- A model root, for example `D:\BeeBoxModels`. The alignment and diarization models must be placed there in advance:
+- Deno 2.4.3+: a directory or zip containing `deno.exe` to run the default YouTube provider script.
+- A model storage root (`<ModelRoot>` below). Place the alignment and diarization models there in advance.
 
 | Directory | Source | Required files |
 | --- | --- | --- |
-| `<model root>\models\qwen3-forced-aligner-0.6b` | Hugging Face `Qwen/Qwen3-ForcedAligner-0.6B-hf` | `config.json`, `processor_config.json` or `preprocessor_config.json`, `model.safetensors` |
-| `<model root>\models\pyannote-community-1` | Hugging Face `pyannote/speaker-diarization-community-1` (or a ModelScope mirror) | `config.yaml` and the sub-models it references |
+| `<ModelRoot>\models\qwen3-forced-aligner-0.6b` | Hugging Face `Qwen/Qwen3-ForcedAligner-0.6B-hf` | `config.json`, `processor_config.json` or `preprocessor_config.json`, `model.safetensors` or `pytorch_model.bin` |
+| `<ModelRoot>\models\pyannote-community-1` | Hugging Face `pyannote/speaker-diarization-community-1` (or a ModelScope mirror) | `config.yaml` and the sub-models it references |
 
 The recognition model (default `qwen3-asr-1.7b`) does not need manual preparation; it is downloaded through the API after installation (step 6).
 
@@ -173,11 +182,12 @@ powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1 -DryRun
 
 Check: exit code 0, the output lists every install step, and `C:\BeeBox` was not created.
 
-**5. Install for real (needs administrator rights; ask the user first)**
+**5. Install for real (maintainer runs this from the repository root in an elevated PowerShell)**
 
 ```powershell
+$tag = git describe --tags '--abbrev=0'
 powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1 `
-  -ModelRoot D:\BeeBoxModels -FfmpegSource <ffmpeg dir or zip> -DenoSource <deno dir or zip> -Tag $tag
+  -ModelRoot '<ModelRoot>' -FfmpegSource '<ffmpeg.zip>' -DenoSource '<deno.zip>' -Tag $tag
 ```
 
 Check:
@@ -187,13 +197,15 @@ Get-Service BeeBox                                   # Status is Running
 Invoke-RestMethod http://127.0.0.1:17494/v1/health   # online and ready are True; version matches $tag
 ```
 
-The installer generates a random token in `C:\BeeBox\secrets\settings.env`, which only administrators can read. Load it into the current session's environment without printing it:
+The installer generates a random token in `C:\BeeBox\secrets\settings.env` or keeps the existing one. The maintainer loads it into the current session in an elevated PowerShell without printing it.
 
 ```powershell
 $env:BEEBOX_API_TOKEN = ((Get-Content C:\BeeBox\secrets\settings.env | Select-String '^BEEBOX_API_TOKEN=').Line -split '=', 2)[1]
 ```
 
 **6. Download the recognition model and confirm model status**
+
+If the model is already installed and complete, skip the `POST` and check its status directly.
 
 ```powershell
 $h = @{ Authorization = "Bearer $env:BEEBOX_API_TOKEN" }
@@ -212,14 +224,15 @@ Check: the job reaches `succeeded`, `/v1/jobs/{id}/result` contains segments and
 **8. Optional features**
 
 - **Bilibili login**: open `deploy/windows/bilibili-login.cmd` or visit Platform credentials in the console. Sign in if prompted. Scan and confirm in the Bilibili app, then wait for success before closing the page. Existing TV sessions need one new scan to switch to Web.
-- **YouTube without login**: check out the bgutil provider as described under "YouTube 免登录与年龄限制 cookie" in [deploy/windows/README.md](deploy/windows/README.md).
+- **YouTube without login**: follow [deploy/windows/README.md](deploy/windows/README.md#youtube-免登录与年龄限制-cookie) to check out the bgutil provider version matching the plugin. If YouTube asks for human verification, check Platform credentials in the console or `youtube_provider` in `/v1/health`. The default script mode checks for Deno, the script entry point, and matching versions locally without contacting YouTube.
+- **Age-restricted YouTube videos**: on the same page, choose, drop, or paste a Netscape-format `cookies.txt` from your own account, confirm the upload, then retry the job. The earliest expiry shown applies to individual cookies with an expiry date. The session may expire at a different time.
 - **LAN access**: the service listens on `0.0.0.0:17494` by default; other machines call it with the same Bearer token. Do not expose it to the internet.
 
-**9. Upgrade and roll back**
+**9. Upgrade and roll back (maintainer)**
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows\deploy.ps1 -Tag <new version> -DryRun
-powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows\deploy.ps1 -Tag <new version>
+powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows\deploy.ps1 -Tag '<tag>' -DryRun
+powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows\deploy.ps1 -Tag '<tag>'
 ```
 
 The deploy script pauses the queue and waits for the current job to finish, then switches the code, syncs dependencies, migrates the database, restarts the service, and finally checks that `/v1/health` reports the expected version and commit. To roll back, run it again with the previous tag.
@@ -227,6 +240,7 @@ The deploy script pauses the queue and waits for the current job to finish, then
 ### When something goes wrong
 
 - Start with `C:\BeeBox\logs\beebox-server.log` and the WinSW logs in the same directory.
+- If a platform download breaks partway through, yt-dlp retries up to five times within the same job, resuming where it left off if the server supports it. If the job still fails, check the job details. An interrupted transfer and a proxy connection failure have different messages.
 - Common failures and fixes are listed under "故障排查" (troubleshooting) in [deploy/windows/README.md](deploy/windows/README.md).
 - Do not edit code in `C:\BeeBox\app` by hand. If that working tree is dirty, the next deployment refuses to run.
 
@@ -327,7 +341,7 @@ POST /v1/files (streaming upload)
   └─ succeeded: delete source media and temporary audio; keep results for 30 days
 ```
 
-A media-link job decides its path before it is queued: if Bilibili or YouTube has usable manual or automatic subtitles, they are converted directly into the same segments and paragraphs, **without using the GPU at all**. Only when no usable subtitles exist, or the caller sets `prefer=asr`, is the audio track downloaded and run through the recognition pipeline above. Single X posts and Zhihu videos have no platform subtitles and always go through recognition; X `t.co` short links are expanded through `BEEBOX_DOWNLOAD_PROXY` when the job starts. Which hosts count, which URL shapes are a single work, and what each platform can do all live in one platform rule table (`backend/services/video_platform/platforms.py`); adding a platform means adding one rule. Links that are not a single work (profiles, searches, answers, articles) are refused at submission.
+BeeBox resolves media links outside the GPU queue. By default, it turns usable manual or automatic subtitles from Bilibili or YouTube into the same segments and paragraphs **without using the GPU at all**. When no usable subtitles exist or the caller sets `prefer=asr`, BeeBox downloads the audio track if available. If the platform only offers a combined file, ffmpeg extracts the audio after download. Single X posts and Zhihu videos have no platform subtitles and always go through recognition. X `t.co` short links are expanded through `BEEBOX_DOWNLOAD_PROXY` when the job starts. Which hosts count, which URL shapes are a single work, and what each platform can do all live in one platform rule table (`backend/services/video_platform/platforms.py`). Adding a platform means adding one rule. Links that are not a single work (profiles, searches, answers, articles) are refused at submission.
 
 A direct media URL (`source.type = "direct"`) skips the platform layer: check the address, download, confirm the audio track with ffprobe, then run recognition. The `title`, `author`, `platform`, and `page_url` the caller sends are copied into the result's `source` as is. An expired link or a 4xx / 5xx response is a retryable error, so the caller can resubmit with a fresh URL.
 
@@ -396,8 +410,8 @@ openapi.json           API contract snapshot
 - **Platform**: Windows 11 + NVIDIA GPU is currently the only supported production environment. macOS / Linux can be used for development and some model verification.
 - **Queue**: one GPU, one queue, concurrency 1, no priorities; a long job blocks the GPU jobs behind it. Video jobs with platform subtitles are not affected.
 - **Users**: a single token, with no multiple users, permission levels, or quotas. Not suitable for exposure to the internet.
-- **Diarization**: short interjections and hosts can be split into several labels, speaker changes can cut a sentence in two, and overlapping speech may be attributed inaccurately. When a very short clip yields no speaker turns, the whole clip is output as one speaker and the result summary is marked `single_speaker_fallback`.
-- **Timestamps**: models that do not emit timestamps natively (such as Fun-ASR-Nano and Cohere Transcribe) currently get only segment-level timing.
+- **Diarization**: short interjections and hosts can be split into several labels, speaker changes can cut a sentence in two, and overlapping speech may be attributed inaccurately. When a very short clip yields no speaker turns, the whole clip is output as one speaker and the stage log records `single_speaker_fallback`.
+- **Timestamps**: BeeBox uses the timing from platform subtitles and skips character-level alignment and speaker diarization for those jobs. Models that do not emit timestamps natively (such as Fun-ASR-Nano and Cohere Transcribe) currently get only segment-level timing.
 - **Real time**: no streaming or real-time transcription; only files and links.
 - **Models**: NeMo models (Parakeet, Canary) have not been verified on real CUDA hardware; FireRedASR2 accepts at most 60 seconds per input; some Hugging Face models need extra authorisation or a mirror.
 - **Video platforms**: Bilibili, YouTube, X, and Zhihu integrations rely on undocumented APIs and can break when the platforms change. BeeBox attempts Web renewal when requested by Bilibili. An expired login requires a fresh scan ([ADR-0015](docs/adr/0015-web-qr-renewal.md)); age-restricted YouTube videos need an uploaded cookie; X supports single posts only, protected or blocked posts report login required, and text- or image-only posts report no downloadable video (not retried); Zhihu supports zvideo only, not videos inside answers or articles.
@@ -412,7 +426,7 @@ Model expansion is covered in the [model roadmap](docs/asr-models-roadmap.md).
 
 **Near term: closing quality gaps**
 - **General-purpose forced alignment**: any model that does not emit timestamps can run an alignment pass after transcription and get character-level timing. One investment, and every model benefits.
-- **Diarization post-processing**: merge very short turns, stabilise speaker labels, mark overlapping speech, and smooth sentence boundaries at speaker changes.
+- **Diarization post-processing**: build on the existing short-turn merging and speaker label smoothing to mark overlapping speech and smooth sentence boundaries at speaker changes.
 - **Real CUDA verification of the NeMo models**, to decide whether Parakeet / Canary join the official catalog.
 
 **Medium term: new capabilities on the same backbone**
@@ -439,20 +453,29 @@ Model expansion is covered in the [model roadmap](docs/asr-models-roadmap.md).
 | `BEEBOX_RETENTION_DAYS` | Days to keep results, default 30 |
 | `BEEBOX_DOWNLOAD_PROXY` | HTTP(S) proxy for video metadata, subtitle, audio, and direct media downloads, also used to expand X `t.co` short links; direct connection when unset, and the proxy address never appears in results or logs |
 | `BEEBOX_MAX_UPLOAD_BYTES` | Size limit for uploads and direct media URLs, 20 GiB by default |
+| `BEEBOX_BILIBILI_CHANNEL` | QR login channel, default `web`. Switching to `tv` and restarting the service affects the next scan and leaves existing sessions unchanged. TV logins only get validity checks |
+| `BEEBOX_YOUTUBE_PO_TOKEN_PROVIDER` | YouTube PO token provider, default `bgutil-script`. Other options are `bgutil-http` and `off` |
+| `BEEBOX_BGUTIL_SERVER_HOME` | The bgutil `server` directory in script mode |
 
-See `.env.example`. The service does **not** read `.env` automatically; export the variables into the environment before starting it.
+See `.env.example` for more examples and the [Windows deployment guide](deploy/windows/README.md) for sign-in and download settings. The service does **not** read `.env` automatically; export the variables into the environment before starting it.
 
 ### Common endpoints
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /v1/health` | Online, ready, version, GPU, queue, and Bilibili login status |
+| `GET /v1/health` | Online, ready, version, GPU, queue, Bilibili login status, YouTube provider diagnostics, and yt-dlp version |
+| `POST /v1/bilibili/login` · `GET /v1/bilibili/login` | Generate a QR code / poll for the sign-in result |
+| `POST /v1/admin/youtube-cookie` · `GET /v1/admin/youtube-cookie` | Replace the cookie file / check status and earliest expiry without returning the contents |
 | `POST /v1/files` | Streaming upload; returns a file id and metadata |
 | `POST /v1/jobs` | Create a job from an uploaded file, a media link, or a direct media URL |
 | `GET /v1/jobs` · `GET /v1/jobs/{id}` | Job list / status, stage, and progress |
+| `GET /v1/jobs/{id}/events` | Stream changes to job status, stage, and progress over SSE |
+| `POST /v1/jobs/{id}/cancel` | Cancel a queued or running job |
+| `POST /v1/jobs/{id}/retry` | Retry a failed job with `retryable=true` |
 | `GET /v1/jobs/{id}/result` | Structured result (full text, segments, paragraphs, speakers, source) |
 | `GET /v1/jobs/{id}/exports/{fmt}` | Export `txt` / `md` / `srt` |
-| `GET /v1/models` | Local model status; download, cancel, retry, unload, and delete |
+| `GET /v1/models` · `GET /v1/models/{model_id}` | Model list / download status and missing files for one model |
+| `POST /v1/models/{model_id}/download` | Download a model |
 | `GET /v1/queue` | GPU queue status; `/pause` and `/resume` control it |
 | `GET /v1/errors` | Every error code with its meaning and whether it is retryable |
 
@@ -469,14 +492,14 @@ uv run pytest backend/tests -q          # default tests: fake engine and platfor
 cd console; npm ci; npm run build       # after changing console source, rebuild and commit console/dist
 ```
 
-Real-model tests require your own lawfully obtained media and pre-downloaded models, and are not part of the default suite. Every PR runs the full CI on `windows-latest`; see [docs/ci.md](docs/ci.md).
+Real-model tests require your own lawfully obtained media and pre-downloaded models, and are not part of the default suite. CI checks just the version numbers for PRs limited to `.md` files and files under `docs/`. Other PRs and manual runs use the full suite on `windows-latest`. See [docs/ci.md](docs/ci.md) for local instructions.
 
 ### Further reading
 
 - [docs/history.md](docs/history.md): fix and decision history, in Chinese (workflow, representative fixes, issue-number mapping)
 - [AGENTS.md](AGENTS.md): development conventions and workflow (the single entry point)
 - [GLOSSARY.md](GLOSSARY.md): domain terms
-- [docs/adr/](docs/adr/): architecture decision records (currently active: 0007–0014)
+- [docs/adr/](docs/adr/): architecture decision records, with superseded decisions noted at the top of each record
 - [docs/models.md](docs/models.md): model guide and verification records
 - [docs/privacy.md](docs/privacy.md): privacy and local data
 

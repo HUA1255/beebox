@@ -26,7 +26,7 @@
 | ⏱️ **字符级时间戳** | 强制对齐给每个字标出起止时间，字幕能精确定位到原声 |
 | 🗣️ **分清谁在说话** | pyannote 说话人分离，每一段只属于一个说话人 |
 | 📖 **读起来像文章** | 按句子切分，再按说话人合并成自然段落；转写全程不改动识别出来的任何一个字 |
-| 🔗 **链接直接转** | 粘贴 B 站、YouTube、X 单条帖子、知乎视频的链接即可。B 站、YouTube 有平台字幕时几秒出结果、不占显卡；没有字幕、或者调用方要求本地识别时，才下载音轨识别 |
+| 🔗 **链接直接转** | 粘贴 B 站、YouTube、X 单条帖子、知乎视频的链接即可。B 站、YouTube 有可用字幕时几秒出结果、不占显卡。没有字幕、或者调用方要求本地识别时，就下载音轨识别 |
 | 📥 **音视频直链也能转** | 给一个音视频文件的下载地址，BeeBox 下载后识别；调用方带的标题、作者、平台、原页面原样写进结果。每一跳跳转都校验目标地址，不会被引去访问内网 |
 | 💪 **长录音不怕断** | 长录音自动分块，每块结果即时落库。服务重启后从断点继续，排队中的任务原样保留 |
 | 🔌 **一套接口搞定** | 统一的 `/v1` HTTP 接口：上传、建任务、轮询、取结果，脚本、应用、AI Agent 都能直接调用 |
@@ -48,7 +48,7 @@
 
 - **会议与讲座记录**：长录音一次转完，按说话人分段，直接导出 Markdown 放进笔记。
 - **视频笔记**：把 B 站、YouTube、知乎上的课程和访谈，X 上的视频帖子，变成可搜索、可引用的文字。
-- **字幕制作**：SRT 一条对应一句话，时间轴精确到字。
+- **字幕制作**：SRT 一条对应一个分段，用默认模型识别时可以按字符级时间戳切分。
 - **给 AI Agent 加上"听"的能力**：Agent 调用 `/v1` 提交任务、取回结构化结果（全文、分段、段落、说话人、来源），再做总结、检索或问答。
 
 BeeBox 专注把声音可靠地变成文字。校对、翻译、摘要这类加工交给下游的应用或大模型，服务本身保持小而稳。
@@ -65,7 +65,7 @@ BeeBox 专注把声音可靠地变成文字。校对、翻译、摘要这类加�
 6. [路线图](#路线图)
 7. [配置、接口与开发](#配置接口与开发)
 
-> 开发过程中问题是怎么发现、判断和修复的，见[修复与决策历史](docs/history.md)。代码和文档里的 `#编号` 指私有开发仓库的 issue，对照表也在那份文档里。
+> 开发过程中问题是怎么发现、判断和修复的，见[修复与决策历史](docs/history.md)。早期代码和文档里的 issue 编号可以查那份文档里的对照表，开源后新增的编号指向本仓库。
 
 ---
 
@@ -73,35 +73,44 @@ BeeBox 专注把声音可靠地变成文字。校对、翻译、摘要这类加�
 
 **运行要求**：Windows 11 x64、NVIDIA GPU（兼容 CUDA，建议 16 GB 显存）、[uv](https://docs.astral.sh/uv/) 0.12+、Git for Windows、ffmpeg / ffprobe。Python 3.12 由 uv 按锁文件准备。
 
-**生产安装**（注册为 Windows 服务，开机自启、崩溃自动重启），在仓库根目录用管理员 PowerShell 执行：
+**生产安装**（注册为 Windows 服务，开机自启、崩溃自动重启）。先按下方[部署指南](#ai-agent-部署指南)第 3 步准备模型和工具，再在仓库根目录用管理员 PowerShell 执行，替换下面三个占位路径。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1 -ModelRoot D:\BeeBoxModels
+powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1 `
+  -ModelRoot '<ModelRoot>' -FfmpegSource '<ffmpeg.zip>' -DenoSource '<deno.zip>'
 Invoke-RestMethod http://127.0.0.1:17494/v1/health
 ```
 
-**转写第一段录音**：
+**转写第一段录音**。安装后按下方第 5 步末尾的命令设置 `BEEBOX_API_TOKEN`，按第 6 步确认识别模型就绪。在同一个 PowerShell 窗口里执行下面的命令，把 `meeting.m4a` 换成你的录音。
 
 ```powershell
 $h = @{ Authorization = "Bearer $env:BEEBOX_API_TOKEN" }
-$file = curl.exe -s -H "Authorization: Bearer $env:BEEBOX_API_TOKEN" -F "file=@meeting.m4a" http://127.0.0.1:17494/v1/files | ConvertFrom-Json
+$file = curl.exe -fsS -H "Authorization: Bearer $env:BEEBOX_API_TOKEN" -F "file=@meeting.m4a" http://127.0.0.1:17494/v1/files | ConvertFrom-Json
+if (-not $file.id) { throw "Upload failed" }
 $job = Invoke-RestMethod -Method Post -Headers $h -ContentType 'application/json' `
-  -Body (@{ source = @{ type = 'file'; file_id = $file.id } } | ConvertTo-Json) http://127.0.0.1:17494/v1/jobs
-Invoke-RestMethod -Headers $h http://127.0.0.1:17494/v1/jobs/$($job.id)            # 轮询到 succeeded
-Invoke-RestMethod -Headers $h http://127.0.0.1:17494/v1/jobs/$($job.id)/exports/md # 下载 Markdown
+  -Body (@{ source = @{ type = 'file'; file_id = $file.id } } | ConvertTo-Json) http://127.0.0.1:17494/v1/jobs -ErrorAction Stop
+$url = "http://127.0.0.1:17494/v1/jobs/$($job.id)"
+do {
+  Start-Sleep -Seconds 2
+  $job = Invoke-RestMethod -Headers $h -Uri $url -ErrorAction Stop
+} while ($job.status -in 'queued', 'running')
+if ($job.status -ne 'succeeded') { throw "$($job.status) $($job.error_code)" }
+Invoke-RestMethod -Headers $h -Uri "$url/exports/md" -OutFile meeting.md
 ```
 
-媒体链接把 `source` 换成 `@{ type = 'url'; url = 'https://www.bilibili.com/video/BV...' }` 即可（B 站、YouTube 默认优先用平台字幕，想本地识别就在请求体里和 `source` 并列加 `options = @{ prefer = 'asr' }`）；音视频直链用 `@{ type = 'direct'; url = 'https://.../talk.mp3'; title = '...' }`。也可以打开 `http://127.0.0.1:17494/console`，在控制台里上传、粘贴链接、查看进度和结果。
+转写媒体链接时跳过上传，把 `source` 换成 `@{ type = 'url'; url = 'https://www.bilibili.com/video/BV...' }`。B 站、YouTube 默认优先用平台字幕，B 站要先在控制台扫码登录。想直接识别音轨，就在请求体里和 `source` 并列加 `options = @{ prefer = 'asr' }`。这样也可以转写 B 站无需登录就能获取的音轨。
 
-**开发或临时运行**：
+打开 `http://127.0.0.1:17494/console`，也可以在控制台里上传文件、粘贴平台链接、查看进度和结果。音视频直链通过接口提交，`source` 用 `@{ type = 'direct'; url = 'https://.../talk.mp3'; title = '...' }`。
+
+**开发或临时运行**。和线上服务在同一台机器上开发时，先按[开发实例说明](deploy/windows/README.md#开发实例d3)把共享模型目录设为只读，再用普通 PowerShell 启动独立实例（端口 `17495`）。
 
 ```powershell
 uv sync --frozen
-$env:BEEBOX_DATA_DIR = "D:\beebox-data"
-uv run python -m backend.server --host 127.0.0.1 --port 17494
+powershell -ExecutionPolicy Bypass -File .\deploy\windows\dev-instance.ps1 -Action Start -ModelRoot '<ModelRoot>'
+powershell -ExecutionPolicy Bypass -File .\deploy\windows\dev-instance.ps1 -Action Status -ModelRoot '<ModelRoot>'
 ```
 
-完整的安装参数、目录结构、升级与回滚见 [deploy/windows/README.md](deploy/windows/README.md)。
+单独一台机器临时运行，`uv sync --frozen` 后直接执行 `uv run python -m backend.server --host 127.0.0.1 --port 17494` 即可。完整的安装参数、目录结构、升级与回滚见 [deploy/windows/README.md](deploy/windows/README.md)。
 
 ---
 
@@ -117,7 +126,7 @@ BeeBox 的安装、升级和验证全部脚本化，每一步都有可以检查�
 请在这台 Windows 11 机器上部署 BeeBox（https://github.com/HUA1255/beebox）。
 先完整阅读仓库 README.md 的「AI Agent 部署指南」和 deploy/windows/README.md，再按步骤执行。
 规则：
-1. 需要管理员权限、会注册或修改系统服务、或要下载数 GB 内容的步骤，先说明要做什么，等我确认后再执行。
+1. 需要管理员权限或要下载数 GB 内容的步骤，先说明要做什么，等我确认。涉及注册、启停或卸载 Windows 服务的命令交给我执行。
 2. 每一步都用指南里的检查方法确认结果，失败时先看日志定位原因，不要跳过或绕过检查。
 3. 不要打印、记录或提交 secrets\settings.env 里的 token 和任何 cookie。
 4. 完成后告诉我：安装的版本、服务状态、模型状态，以及测试任务的结果。
@@ -144,7 +153,7 @@ Get-PSDrive -PSProvider FileSystem         # 安装盘和模型盘建议各留 2
 ```powershell
 git clone https://github.com/HUA1255/beebox.git
 cd beebox
-$tag = git describe --tags --abbrev=0
+$tag = git describe --tags '--abbrev=0'
 git checkout $tag
 ```
 
@@ -153,13 +162,13 @@ git checkout $tag
 **3. 准备外部工具和模型**
 
 - ffmpeg / ffprobe：准备一个包含 `ffmpeg.exe` 和 `ffprobe.exe` 的目录或 zip。
-- Deno 2.4.3+：准备一个包含 `deno.exe` 的目录或 zip（视频链接需要）。
-- 模型根目录（例如 `D:\BeeBoxModels`）。对齐模型和说话人分离模型需要预先放进去：
+- Deno 2.4.3+：准备一个包含 `deno.exe` 的目录或 zip（YouTube 默认的免登录脚本需要）。
+- 模型存储根目录（下文用 `<ModelRoot>` 表示）。对齐模型和说话人分离模型需要预先放进去：
 
 | 目录 | 来源 | 必需文件 |
 | --- | --- | --- |
-| `<模型根>\models\qwen3-forced-aligner-0.6b` | Hugging Face `Qwen/Qwen3-ForcedAligner-0.6B-hf` | `config.json`、`processor_config.json` 或 `preprocessor_config.json`、`model.safetensors` |
-| `<模型根>\models\pyannote-community-1` | Hugging Face `pyannote/speaker-diarization-community-1`（或 ModelScope 镜像） | `config.yaml` 及其引用的子模型 |
+| `<ModelRoot>\models\qwen3-forced-aligner-0.6b` | Hugging Face `Qwen/Qwen3-ForcedAligner-0.6B-hf` | `config.json`、`processor_config.json` 或 `preprocessor_config.json`、`model.safetensors` 或 `pytorch_model.bin` |
+| `<ModelRoot>\models\pyannote-community-1` | Hugging Face `pyannote/speaker-diarization-community-1`（或 ModelScope 镜像） | `config.yaml` 及其引用的子模型 |
 
 识别模型（默认 `qwen3-asr-1.7b`）不用手动准备，安装后通过接口下载（见第 6 步）。
 
@@ -173,11 +182,12 @@ powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1 -DryRun
 
 检查：退出码为 0，输出列出了全部安装步骤，并且没有创建 `C:\BeeBox`。
 
-**5. 正式安装（需要管理员，先征得用户确认）**
+**5. 正式安装（由维护者在仓库根目录用管理员 PowerShell 执行）**
 
 ```powershell
+$tag = git describe --tags '--abbrev=0'
 powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1 `
-  -ModelRoot D:\BeeBoxModels -FfmpegSource <ffmpeg 目录或 zip> -DenoSource <deno 目录或 zip> -Tag $tag
+  -ModelRoot '<ModelRoot>' -FfmpegSource '<ffmpeg.zip>' -DenoSource '<deno.zip>' -Tag $tag
 ```
 
 检查：
@@ -187,13 +197,15 @@ Get-Service BeeBox                                   # Status 为 Running
 Invoke-RestMethod http://127.0.0.1:17494/v1/health   # online、ready 为 True，version 与 $tag 一致
 ```
 
-安装脚本会生成随机 token，写在 `C:\BeeBox\secrets\settings.env`。只有管理员能读这个文件。Agent 读取后只放进当前会话的环境变量，不要输出到屏幕：
+安装脚本会在 `C:\BeeBox\secrets\settings.env` 里生成随机 token，已有的会保留。由维护者在管理员 PowerShell 里把它读到当前会话的环境变量中，不要输出到屏幕。
 
 ```powershell
 $env:BEEBOX_API_TOKEN = ((Get-Content C:\BeeBox\secrets\settings.env | Select-String '^BEEBOX_API_TOKEN=').Line -split '=', 2)[1]
 ```
 
 **6. 下载识别模型并确认模型状态**
+
+已有完整模型时跳过 `POST`，直接查看状态即可。
 
 ```powershell
 $h = @{ Authorization = "Bearer $env:BEEBOX_API_TOKEN" }
@@ -212,14 +224,15 @@ Invoke-RestMethod -Headers $h http://127.0.0.1:17494/v1/models/qwen3-asr-1.7b   
 **8. 可选功能**
 
 - **B 站登录**：双击 `deploy/windows/bilibili-login.cmd`，或进入控制台的“平台凭证”页。按提示登录控制台，用哔哩哔哩 App 扫码并确认，保持页面打开直到登录成功。已有 TV 登录需重新扫码一次才能切换到 Web。
-- **YouTube 免登录**：检出 bgutil provider，步骤见 [deploy/windows/README.md](deploy/windows/README.md) 的"YouTube 免登录与年龄限制 cookie"。
+- **YouTube 免登录**：按 [deploy/windows/README.md](deploy/windows/README.md#youtube-免登录与年龄限制-cookie) 检出与插件同版本的 bgutil provider。遇到人机验证，先看控制台“平台凭证”页或 `/v1/health` 的 `youtube_provider`。默认的脚本模式下，可以查本机是否有 Deno 和脚本入口、脚本和插件的版本是否匹配。这个检查不会向 YouTube 发请求。
+- **YouTube 年龄限制视频**：在“平台凭证”页选择、拖入或粘贴自己账号的 Netscape 格式 `cookies.txt`，点“上传并替换”后重试任务。页面显示的是有期限的 cookie 中最早的到期日期，不能据此判断整个登录何时失效。
 - **局域网访问**：默认监听 `0.0.0.0:17494`，其他机器调用时带上同一个 Bearer token；不要对公网开放。
 
-**9. 升级与回滚**
+**9. 升级与回滚（由维护者执行）**
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows\deploy.ps1 -Tag <新版本> -DryRun
-powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows\deploy.ps1 -Tag <新版本>
+powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows\deploy.ps1 -Tag '<tag>' -DryRun
+powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows\deploy.ps1 -Tag '<tag>'
 ```
 
 部署脚本会先暂停队列、等当前任务跑完，再切换代码、同步依赖、迁移数据库、重启服务，最后核对 `/v1/health` 报告的版本号和 commit。回滚就是用上一个 tag 再跑一遍。
@@ -227,6 +240,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\deploy\windows\deploy.ps1 
 ### 出问题时
 
 - 先看 `C:\BeeBox\logs\beebox-server.log` 和同目录的 WinSW 日志。
+- 平台视频下载中途断开，yt-dlp 会在同一次任务里最多重试 5 次，源站支持时从断点接着下。重试后仍失败，先看任务详情，下载中断和代理连接失败的提示不同。
 - 常见故障和处理办法见 [deploy/windows/README.md](deploy/windows/README.md) 的"故障排查"。
 - 不要手动修改 `C:\BeeBox\app` 里的代码。工作区一旦不干净，下次部署会拒绝执行。
 
@@ -327,7 +341,7 @@ POST /v1/files（流式上传）
   └─ succeeded：删除源媒体与临时音频，结果保留 30 天
 ```
 
-媒体链接任务在入队之前先决定走哪条路：B 站、YouTube 上有可用的人工或自动字幕，就直接转换成同样的分段和段落，**完全不占 GPU**；没有可用字幕，或调用方指定 `prefer=asr`，才只下载音轨，然后走上面的识别流程。X 单条帖子和知乎视频没有平台字幕，总是下载音轨识别；X 的 `t.co` 短链在任务开始时经 `BEEBOX_DOWNLOAD_PROXY` 展开。哪些主机、哪些链接形态算单个作品、各平台有什么能力，都写在一张平台规则表里（`backend/services/video_platform/platforms.py`），加一个平台就是加一条规则；主页、搜索、回答、文章这类不是单个作品的链接，提交时就拒绝。
+媒体链接任务先在 GPU 队列外解析。默认情况下，B 站、YouTube 上有可用的人工或自动字幕，就直接转换成同样的分段和段落，**完全不占 GPU**。没有可用字幕，或调用方指定 `prefer=asr`，就优先下载音轨。平台只提供音视频合在一起的文件时，先下载再用 ffmpeg 提取音轨。X 单条帖子和知乎视频没有平台字幕，总是下载音轨识别；X 的 `t.co` 短链在任务开始时经 `BEEBOX_DOWNLOAD_PROXY` 展开。哪些主机、哪些链接形态算单个作品、各平台有什么能力，都写在一张平台规则表里（`backend/services/video_platform/platforms.py`），加一个平台就是加一条规则；主页、搜索、回答、文章这类不是单个作品的链接，提交时就拒绝。
 
 媒体直链（`source.type = "direct"`）跳过平台这一层：校验地址、下载、ffprobe 确认音轨，然后直接走识别流程。调用方带的 `title`、`author`、`platform`、`page_url` 原样写进结果的 `source`。直链过期或服务器返回 4xx / 5xx 时报可重试的错误，调用方可以换一个新地址重新提交。
 
@@ -396,8 +410,8 @@ openapi.json           接口契约快照
 - **平台**：目前只支持 Windows 11 + NVIDIA GPU 作为生产环境。macOS / Linux 可以用于开发和部分模型验证。
 - **队列**：单卡、单队列、并发为 1，没有优先级，长任务会挡住后面的 GPU 任务；有平台字幕的视频任务不受影响。
 - **用户**：单 token，没有多用户、权限分级和配额，不适合对公网开放。
-- **说话人分离**：短插话和主持人容易被拆成多个标签，说话人切换点可能切断一句话，重叠语音的归属不一定准确。很短的片段分不出说话人时，整段按一个说话人输出，结果摘要里标出 `single_speaker_fallback`。
-- **时间戳**：原生不输出时间戳的模型（如 Fun-ASR-Nano、Cohere Transcribe）暂时只有句段级时间轴。
+- **说话人分离**：短插话和主持人容易被拆成多个标签，说话人切换点可能切断一句话，重叠语音的归属不一定准确。很短的片段分不出说话人时，整段按一个说话人输出，阶段日志里会标出 `single_speaker_fallback`。
+- **时间戳**：直接用平台字幕时沿用字幕的时间轴，不做字符级对齐和说话人分离。原生不输出时间戳的模型（如 Fun-ASR-Nano、Cohere Transcribe）暂时只有句段级时间轴。
 - **实时**：不支持流式或实时转写，只处理文件和链接。
 - **模型**：NeMo 模型（Parakeet、Canary）还没在 CUDA 真机上验证；FireRedASR2 单次输入上限 60 秒；部分 Hugging Face 模型需要额外授权或镜像源。
 - **视频平台**：依赖 B 站、YouTube、X、知乎的非公开接口，平台改版可能导致失效。B 站 Web 登录按平台要求尝试续期，登录失效仍需本人扫码（[ADR-0015](docs/adr/0015-web-qr-renewal.md)）；YouTube 年龄限制视频需要上传 cookie；X 只支持单条帖子，受保护或被屏蔽的帖子报需要登录，纯文字、纯图片的帖子报没有可下载的视频（不重试）；知乎只支持 zvideo，回答和文章里的视频不支持。
@@ -412,7 +426,7 @@ openapi.json           接口契约快照
 
 **近期：补齐质量短板**
 - **通用强制对齐**：任何不输出时间戳的模型，转写完成后都可以再跑一次对齐，升级为字符级时间轴。一次投入，全部模型受益。
-- **说话人分离后处理**：合并过短的说话片段、稳定说话人标签、标记重叠语音，在说话人切换处平滑句子边界。
+- **说话人分离后处理**：在已有的短片段合并和标签平滑基础上，进一步标记重叠语音，在说话人切换处平滑句子边界。
 - **NeMo 模型的 CUDA 真机验证**，决定 Parakeet / Canary 是否进入正式目录。
 
 **中期：新能力，同一套骨架**
@@ -439,20 +453,29 @@ openapi.json           接口契约快照
 | `BEEBOX_RETENTION_DAYS` | 结果保留天数，默认 30 |
 | `BEEBOX_DOWNLOAD_PROXY` | 视频元数据、字幕、音轨和媒体直链下载使用的 HTTP(S) 代理，X 的 `t.co` 短链也经它展开；不配置则直连，代理地址不写入结果或日志 |
 | `BEEBOX_MAX_UPLOAD_BYTES` | 上传文件和媒体直链的大小上限，默认 20 GiB |
+| `BEEBOX_BILIBILI_CHANNEL` | B 站扫码通道，默认 `web`。改成 `tv` 并重启服务后，下次扫码生效，已有登录不变，TV 登录只检查有效性 |
+| `BEEBOX_YOUTUBE_PO_TOKEN_PROVIDER` | YouTube 免登录组件，默认 `bgutil-script`，也可选 `bgutil-http` 或 `off` |
+| `BEEBOX_BGUTIL_SERVER_HOME` | 脚本模式下 bgutil 的 `server` 目录 |
 
-示例见 `.env.example`。服务**不会**自动读取 `.env`，启动前请把变量导出到环境中。
+更多配置示例见 `.env.example`，平台登录和下载组件的参数见 [Windows 部署说明](deploy/windows/README.md)。服务**不会**自动读取 `.env`，启动前请把变量导出到环境中。
 
 ### 常用接口
 
 | 接口 | 用途 |
 | --- | --- |
-| `GET /v1/health` | 在线、就绪、版本、GPU、队列、B 站登录状态 |
+| `GET /v1/health` | 在线、就绪、版本、GPU、队列、B 站登录状态、YouTube 免登录组件和 yt-dlp 版本 |
+| `POST /v1/bilibili/login` · `GET /v1/bilibili/login` | 生成二维码 / 轮询扫码结果 |
+| `POST /v1/admin/youtube-cookie` · `GET /v1/admin/youtube-cookie` | 上传并替换 YouTube 凭证 / 查询状态与最早到期时间，不回显内容 |
 | `POST /v1/files` | 流式上传，返回文件 id 与元数据 |
 | `POST /v1/jobs` | 以上传的文件、媒体链接或媒体直链为来源创建任务 |
 | `GET /v1/jobs` · `GET /v1/jobs/{id}` | 任务列表 / 状态、阶段与进度 |
+| `GET /v1/jobs/{id}/events` | 用 SSE 接收任务状态、阶段与进度的变化 |
+| `POST /v1/jobs/{id}/cancel` | 取消排队或运行中的任务 |
+| `POST /v1/jobs/{id}/retry` | 重试 `retryable=true` 的失败任务 |
 | `GET /v1/jobs/{id}/result` | 结构化结果（全文、分段、段落、说话人、来源） |
 | `GET /v1/jobs/{id}/exports/{fmt}` | 导出 `txt` / `md` / `srt` |
-| `GET /v1/models` | 本地模型状态；下载、取消、重试、卸载与删除 |
+| `GET /v1/models` · `GET /v1/models/{model_id}` | 模型列表 / 单个模型的下载状态和缺失文件 |
+| `POST /v1/models/{model_id}/download` | 下载指定模型 |
 | `GET /v1/queue` | GPU 队列状态；`/pause`、`/resume` 控制队列 |
 | `GET /v1/errors` | 全部错误码及含义、是否可重试 |
 
@@ -469,14 +492,14 @@ uv run pytest backend/tests -q          # 默认测试：假引擎、假平台�
 cd console; npm ci; npm run build       # 改了控制台源码后重新构建并提交 console/dist
 ```
 
-真实模型测试需要自行准备合法媒体并预先下载模型，不属于默认测试。每个 PR 都在 `windows-latest` 上跑完整 CI，见 [docs/ci.md](docs/ci.md)。
+真实模型测试需要自行准备合法媒体并预先下载模型，不属于默认测试。PR 的改动全是 `.md` 文件或 `docs/` 下的文件时，CI 只检查版本一致性。其他 PR 和手动触发的 CI 会在 `windows-latest` 上跑完整检查。复现方法见 [docs/ci.md](docs/ci.md)。
 
 ### 延伸阅读
 
 - [docs/history.md](docs/history.md)：修复与决策历史（工作方式、典型修错案例、issue 编号对照）
 - [AGENTS.md](AGENTS.md)：开发规范与流程（唯一入口）
 - [GLOSSARY.md](GLOSSARY.md)：领域术语
-- [docs/adr/](docs/adr/)：架构决策记录（当前有效：0007–0014）
+- [docs/adr/](docs/adr/)：架构决策记录，替代关系见各篇开头
 - [docs/models.md](docs/models.md)：模型指南与验证记录
 - [docs/privacy.md](docs/privacy.md)：隐私与本地数据
 
