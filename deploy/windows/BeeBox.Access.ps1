@@ -50,6 +50,9 @@ function Resolve-BeeBoxListener([string]$Previous, $Options) {
         if ([Net.IPAddress]::IsLoopback($peer) -or $peer.ToString() -in '0.0.0.0','::') {
             throw 'Specify a remote unicast IP address.'
         }
+        if ([Net.IPAddress]::IsLoopback($address) -or $address.AddressFamily -ne $peer.AddressFamily) {
+            throw 'Specify a non-loopback -BindAddress in the same IP family as the trusted source.'
+        }
         $arguments += " --access-mode trusted-network --trusted-source $source"
     }
     elseif ($null -ne $source) { throw 'Only trusted-network accepts a trusted source.' }
@@ -83,13 +86,24 @@ function Read-BeeBoxSnapshot([string]$Path) {
     return $text
 }
 
-function Get-BeeBoxInstallPlan($File, $Xml, $Options) {
-    $original = Read-BeeBoxSnapshot $File
-    $definition = Read-BeeBoxSnapshot $Xml
+function Get-BeeBoxInstallPlan($File, $Xml, $Options, [switch]$DryRun) {
+    $unverified = $false
+    try { $original = Read-BeeBoxSnapshot $File }
+    catch [UnauthorizedAccessException] {
+        if (-not $DryRun) { throw }
+        $original = $null
+        $unverified = $true
+    }
+    try { $definition = Read-BeeBoxSnapshot $Xml }
+    catch [UnauthorizedAccessException] {
+        if (-not $DryRun) { throw }
+        $definition = $null
+        $unverified = $true
+    }
     $previous = '-m backend.server --host 0.0.0.0 --port 17494'
     $name = 'BeeBox'
     if ($definition) {
-        if (-not $original) { throw 'WinSW settings missing. Check the settings path.' }
+        if (-not $original -and -not $unverified) { throw 'WinSW settings missing. Check the settings path.' }
         try { $document = [xml]$definition } catch { throw 'Invalid WinSW service definition.' }
         if ($document.SelectNodes('/service/arguments').Count -ne 1 -or -not $document.service.id) {
             throw 'Missing service ID or ambiguous WinSW arguments.'
@@ -109,6 +123,7 @@ function Get-BeeBoxInstallPlan($File, $Xml, $Options) {
     return [pscustomobject]@{
         File = $File
         Xml = $Xml
+        Unverified = $unverified
         Original = $original
         Definition = $definition
         Name = $name
@@ -117,7 +132,15 @@ function Get-BeeBoxInstallPlan($File, $Xml, $Options) {
     }
 }
 
+function Write-BeeBoxAccessSummary($Plan) {
+    if ($Plan.Unverified) {
+        Write-Warn 'Business access: unverified. Access denied reading existing configuration. Preview may show defaults.'
+    }
+    else { Write-Info "Business access: $($Plan.Listener.Mode)" }
+}
+
 function Assert-BeeBoxSnapshot($Plan) {
+    if ($Plan.Unverified) { throw 'Cannot write an unverified service configuration.' }
     if (-not [object]::Equals((Read-BeeBoxSnapshot $Plan.File), $Plan.Original) -or
         -not [object]::Equals((Read-BeeBoxSnapshot $Plan.Xml), $Plan.Definition)) {
         throw 'Service configuration changed during maintenance. Recheck before retrying.'

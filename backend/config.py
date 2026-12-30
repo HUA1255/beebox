@@ -42,6 +42,15 @@ class BusinessAccess:
         if address is None or address.is_loopback:
             raise RuntimeError("Trusted network requires one exact remote IP address")
 
+    def validate_listener(self, host: str) -> None:
+        if self.mode == "local" and not is_loopback_address(host):
+            raise RuntimeError("Local access requires a loopback listener")
+        if self.trusted_source is not None:
+            listener = ipaddress.ip_address(host) if host in {"0.0.0.0", "::"} else _direct_ip(host)
+            source = ipaddress.ip_address(self.trusted_source)
+            if listener is None or listener.is_loopback or listener.version != source.version:
+                raise RuntimeError("Trusted source requires a non-loopback listener of the same IP family")
+
     def allows_source(self, peer: str | None) -> bool:
         address = _direct_ip(peer)
         if address is None or self.mode == "token":

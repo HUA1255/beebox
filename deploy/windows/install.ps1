@@ -459,7 +459,7 @@ $ServiceXmlPath = Join-Path $ServiceDirectory 'BeeBoxService.xml'
 $PythonPath = Join-Path $VenvDirectory 'Scripts\python.exe'
 $appCommit = ''
 
-$plan = Get-BeeBoxInstallPlan $SettingsPath $ServiceXmlPath $PSBoundParameters
+$plan = Get-BeeBoxInstallPlan $SettingsPath $ServiceXmlPath $PSBoundParameters -DryRun:$IsDryRun
 $settings = $plan.Settings
 $BindAddress = $plan.Listener.Bind
 $Port = $plan.Listener.Port
@@ -472,7 +472,7 @@ if ($settings['BEEBOX_LOG_DIR']) { $LogDirectory = $settings['BEEBOX_LOG_DIR'] }
 if ($settings['BEEBOX_TOOLS_DIR']) { $ToolsDirectory = $settings['BEEBOX_TOOLS_DIR'] }
 
 Write-Step 'BeeBox Windows installer'
-Write-Info "Business access: $($plan.Listener.Mode)"
+Write-BeeBoxAccessSummary $plan
 Write-Info "Root:        $Root"
 Write-Info "AppSource:   $AppSource"
 Write-Info "GitRemote:   $GitRemote"
@@ -638,7 +638,10 @@ if (-not $tokenWasPresent -and -not $IsDryRun) {
     $settings['BEEBOX_API_TOKEN'] = New-BeeBoxToken
 }
 if ($IsDryRun) {
-    if ($tokenWasPresent) {
+    if ($plan.Unverified) {
+        Write-DryRun 'Verify existing credentials before installation.'
+    }
+    elseif ($tokenWasPresent) {
         Write-DryRun "Preserve the existing Bearer token in $SettingsPath."
     }
     else {

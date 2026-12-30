@@ -46,7 +46,7 @@ Invoke-RestMethod http://127.0.0.1:17494/v1/health
 | --- | --- |
 | 省略 | 新装用 Token。重装保留已有模式、来源、端口和监听地址 |
 | `-AccessMode local` | 默认改为监听 `127.0.0.1`，不允许非回环监听 |
-| `-AccessMode trusted-network -TrustedSource <IP>` | 每次显式选择都要重新提供一个直连来源。变更监听地址或端口时也要重新确认模式和来源。原来只在本机监听时，还要显式给出 `-BindAddress <本机接口地址>` |
+| `-AccessMode trusted-network -TrustedSource <IP>` | 每次显式选择都要重新提供一个直连来源。变更监听地址或端口时也要重新确认模式和来源。监听地址必须为非回环地址，并与来源同为 IPv4 或同为 IPv6。原来只在本机监听时，还要显式给出 `-BindAddress <本机接口地址>` |
 | `-AccessMode token` | 删除来源和模式参数，保留当前监听地址，需要时显式恢复原地址 |
 
 1. 先在隔离环境验证版本、控制台、访问模式和防火墙。使用固定来源，检查所有实际监听的 IPv4、IPv6 入口及其他放行规则。安装脚本不会改防火墙。禁止经不受控的代理、端口转发或公网映射访问。
@@ -61,6 +61,8 @@ Invoke-RestMethod http://127.0.0.1:17494/v1/health
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1 -DryRun
 ```
+
+安装和部署预演遇到设置或服务定义读取权限不足时，会提示 `Business access: unverified`。此时计划可能包含默认值，请先核实原配置。正式执行遇到相同权限错误会中止，保留原配置。
 
 CI 会执行语法检查与一次 DryRun，并断言它没有创建任何文件。
 

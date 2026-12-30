@@ -427,7 +427,7 @@ $WinSwExecutable = Join-Path $ServiceDirectory 'BeeBoxService.exe'
 $PythonPath = Join-Path $VenvDirectory 'Scripts\python.exe'
 $LogDirectory = Join-Path $Root 'logs'
 
-$plan = Get-BeeBoxInstallPlan $SettingsPath $ServiceXmlPath @{}
+$plan = Get-BeeBoxInstallPlan $SettingsPath $ServiceXmlPath @{} -DryRun:$IsDryRun
 $ServiceName = $plan.Name
 $ApiBaseUrl = $plan.Listener.BaseUrl
 $HealthUrl = "$ApiBaseUrl/v1/health"
@@ -447,7 +447,7 @@ $serviceStopped = $false
 $filesChanged = $false
 
 Write-Step 'BeeBox deployment'
-Write-Info "Business access: $($plan.Listener.Mode)"
+Write-BeeBoxAccessSummary $plan
 Write-Info "Root:        $Root"
 Write-Info "Application: $AppDirectory"
 Write-Info "Tag:         $Tag"
@@ -525,8 +525,8 @@ try {
 
     if ($IsDryRun) {
         Write-Info "Administrator: $(Test-IsAdministrator)"
-        if (-not $ApiToken) {
-            Write-Warn "No BEEBOX_API_TOKEN was found in $SettingsPath; API calls would be sent without a Bearer token."
+        if (-not $plan.Unverified -and -not $ApiToken) {
+            Write-Warn 'A real deployment requires an administrator credential.'
         }
     }
     else {

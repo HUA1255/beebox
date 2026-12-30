@@ -109,8 +109,7 @@ def main(argv: list[str] | None = None) -> None:
         if args.host.lower() == "localhost":
             args.host = "127.0.0.1"
         config.validate_bind_security(args.host)
-        if args.access_mode == "local" and not config.is_loopback_address(args.host):
-            raise RuntimeError("Local access requires a loopback listener")
+        config.BusinessAccess(args.access_mode, args.trusted_source).validate_listener(args.host)
         from backend.app import create_app
 
         app = create_app(access_mode=args.access_mode, trusted_source=args.trusted_source)

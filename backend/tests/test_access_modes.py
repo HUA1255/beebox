@@ -61,12 +61,18 @@ def test_server_validates_listener_and_uses_direct_peer(tmp_path, monkeypatch):
         server.main(["--access-mode", "local", "--host", "0.0.0.0"])
     with pytest.raises(SystemExit, match="source|IP"):
         server.main(["--access-mode", "trusted-network"])
+    trusted = ["--access-mode", "trusted-network", "--trusted-source", "192.0.2.1"]
+    for host in ([], ["--host", "localhost"], ["--host", "127.0.0.2"], ["--host", "::"]):
+        with pytest.raises(SystemExit, match="listener"):
+            server.main(trusted + host)
     assert not served
-    server.main(["--access-mode", "trusted-network", "--trusted-source", "192.0.2.1"])
+    server.main(trusted + ["--host", "0.0.0.0"])
     server.main([])
-    for (app, options), status in zip(served, [200, 401], strict=True):
+    server.main(["--host", "::", "--access-mode", "trusted-network", "--trusted-source", "2001:db8::1"])
+    cases = [("192.0.2.1", 200), ("192.0.2.1", 401), ("2001:db8::1", 200)]
+    for (app, options), (peer, status) in zip(served, cases, strict=True):
         assert options["proxy_headers"] is False
-        caller = TestClient(app, client=("192.0.2.1", 4321))
+        caller = TestClient(app, client=(peer, 4321))
         assert caller.get("/v1/errors").status_code == status
 
 

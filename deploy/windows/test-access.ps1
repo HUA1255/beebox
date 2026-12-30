@@ -28,6 +28,13 @@ foreach ($bad in '127.0.0.1', 'fe80::1%1', '::', '0.0.0.0', '192.0.2.7/24', 'ff0
 }
 Reject { Resolve-BeeBoxListener $remote.Arguments @{BindAddress='192.0.2.2'} }
 Reject { Resolve-BeeBoxListener $remote.Arguments @{Port=11111} }
+$trusted = @{ AccessMode='trusted-network'; TrustedSource='192.0.2.7' }
+Reject { Resolve-BeeBoxListener $local.Arguments $trusted }
+$trusted.BindAddress = '::'
+Reject { Resolve-BeeBoxListener $local.Arguments $trusted }
+$trusted.TrustedSource = '2001:db8::7'
+$ipv6 = Resolve-BeeBoxListener $local.Arguments $trusted
+Check ($ipv6.BaseUrl -ceq 'http://[::1]:18181') 'IPv6 network listener'
 Write-Output 'Listener checks passed'
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ("beebox-access-" + [guid]::NewGuid())
@@ -70,7 +77,39 @@ Preview install @() 'trusted-network'
 Preview install @('-AccessMode', 'token') 'token'
 Preview install @('-AccessMode', 'local') 'local'
 Preview deploy @('-Tag', 'v0.0.0-dry-run') 'trusted-network'
+function RejectListener($Script, $Options) {
+    $ErrorActionPreference = 'Continue'
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot/$Script.ps1" -Root $root -DryRun @Options 2>&1
+    Check ($LASTEXITCODE -ne 0 -and $out -match 'non-loopback') "Expected $Script listener rejection"
+    Check ([IO.File]::ReadAllText($file).Equals($original)) 'Rejected preview retained settings'
+}
+$definition = [IO.File]::ReadAllText($xml)
+[IO.File]::WriteAllText($xml, $definition.Replace($remote.Arguments, $local.Arguments))
+RejectListener install @('-AccessMode', 'trusted-network', '-TrustedSource', '192.0.2.7')
+[IO.File]::WriteAllText($xml, $definition.Replace('0.0.0.0', '::'))
+RejectListener deploy @('-Tag', 'v0.0.0-dry-run')
+[IO.File]::WriteAllText($xml, $definition)
 Write-Output 'Upgrade previews passed'
+
+# A directory raises UnauthorizedAccessException on file reads without ACL edits.
+foreach ($path in $file, $xml) {
+    Move-Item $path "$path.saved"
+    $null = New-Item -ItemType Directory -Path $path
+    try {
+        Reject { Get-BeeBoxInstallPlan $file $xml @{} }
+        $preview = Get-BeeBoxInstallPlan $file $xml @{} -DryRun
+        Reject { Save-BeeBoxSettings $preview }
+        foreach ($script in 'install','deploy') {
+            $out = & powershell -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot/$script.ps1" -Root $root -DryRun -Tag v0.0.0-dry-run
+            Check ($LASTEXITCODE -eq 0 -and $out -match 'Business access: unverified') "Restricted $script preview"
+        }
+    }
+    finally {
+        Remove-Item $path
+        Move-Item "$path.saved" $path
+    }
+}
+Write-Output 'Restricted previews passed'
 
 # Supply synthetic OS inventory only. No real network or service queries.
 function Get-NetIPAddress { return [pscustomobject]@{IPAddress='192.0.2.13'} }
