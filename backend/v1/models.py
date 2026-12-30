@@ -29,10 +29,10 @@ from backend.backends import ASRModelConfig, get_all_model_configs, get_model_co
 from backend.services import model_storage
 from backend.services import models as model_service
 from backend.services import speech_engine
-from backend.v1.errors import ApiError, ErrorResponse
+from backend.v1.errors import ADMIN_RESPONSES, ApiError, ErrorResponse
 from backend.v1.schemas import ModelDownloadState, ModelInfo, ModelListResponse
 
-router = APIRouter(prefix="/v1/models", tags=["v1"])
+router = APIRouter(prefix="/v1/models", tags=["v1"], responses=ADMIN_RESPONSES)
 
 SETTLE_TIMEOUT_SECONDS = 5.0
 SETTLE_POLL_SECONDS = 0.02

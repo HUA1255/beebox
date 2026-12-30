@@ -48,7 +48,7 @@ def build_client(
     monkeypatch: pytest.MonkeyPatch,
     *,
     login_config: dict | None = None,
-    token: str | None = None,
+    token: str = TOKEN,
 ) -> TestClient:
     monkeypatch.setenv("BEEBOX_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("BEEBOX_SECRETS_DIR", str(tmp_path / "secrets"))
@@ -61,13 +61,10 @@ def build_client(
     monkeypatch.setenv("BEEBOX_VIDEO_PLATFORM", "fake")
     monkeypatch.setenv("BEEBOX_VIDEO_FAKE_ROOT", str(FIXTURE_ROOT))
     monkeypatch.setenv("BEEBOX_GIT_COMMIT", "0123456789abcdef0123456789abcdef01234567")
-    if token is None:
-        monkeypatch.delenv("BEEBOX_API_TOKEN", raising=False)
-    else:
-        monkeypatch.setenv("BEEBOX_API_TOKEN", token)
+    monkeypatch.setenv("BEEBOX_API_TOKEN", token)
     from backend.app import create_app
 
-    headers = {"Authorization": f"Bearer {token}"} if token else None
+    headers = {"Authorization": f"Bearer {token}"}
     return TestClient(create_app(), headers=headers)
 
 

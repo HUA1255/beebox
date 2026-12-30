@@ -18,6 +18,11 @@ test.describe("BeeBox 控制台", () => {
     await expect(page.getByTestId("login-error")).toContainText("token");
     await expect(page.getByTestId("login-page")).toBeVisible();
 
+    await page.getByTestId("login-token").fill("synthetic-worker");
+    await page.getByTestId("login-submit").click();
+    await expect(page.getByTestId("login-error")).toContainText("管理员");
+    await expect(page.getByTestId("login-page")).toBeVisible();
+
     await page.getByTestId("login-token").fill(
       process.env.BEEBOX_CONSOLE_SMOKE_TOKEN ?? "console-smoke-token",
     );

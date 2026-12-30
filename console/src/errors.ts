@@ -8,6 +8,7 @@ import { ApiError } from "./api";
 
 export const ERROR_MESSAGES: Record<string, string> = {
   // Authentication and routing.
+  AUTH_ADMIN_REQUIRED: "需要管理员令牌，业务令牌不能管理 BeeBox。",
   AUTH_REQUIRED: "需要 token 才能访问 BeeBox。",
   AUTH_INVALID_TOKEN: "token 不正确，请检查后重试。",
   AUTH_QUERY_TOKEN_REJECTED: "不支持把 token 放在链接里，请用 Authorization 头。",

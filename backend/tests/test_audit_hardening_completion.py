@@ -203,7 +203,10 @@ def test_auth_query_is_removed_before_downstream_and_access_logging(
         return {"query": request.scope["query_string"].decode("utf-8")}
 
     client = TestClient(app)
-    response = client.get("/test/query-scope?keep=1&api_token=query-token&keep=2")
+    response = client.get(
+        "/test/query-scope?keep=1&api_token=query-token&business_token=synthetic-worker"
+        "&resource_ticket=synthetic-ticket&keep=2"
+    )
 
     assert response.status_code == 200
     parsed = parse_qs(response.json()["query"])

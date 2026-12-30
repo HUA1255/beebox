@@ -5,8 +5,7 @@ status is ``confirmed``. The service then writes the cookie file in the secrets
 directory; no response here contains a cookie name, value or file content. The
 daily refresh loop is ticket #47.
 
-Every route inherits the Bearer authentication applied to the whole ``/v1``
-surface, so only the operator can start or cancel a login.
+All operations require the administrator Bearer token (ADR-0016).
 """
 
 from __future__ import annotations
@@ -18,7 +17,7 @@ from backend.services.bilibili_login import (
     BilibiliLoginService,
     BilibiliLoginUnavailableError,
 )
-from backend.v1.errors import ApiError, ErrorResponse
+from backend.v1.errors import ADMIN_RESPONSES, ApiError
 from backend.v1.schemas import BilibiliLoginStartResponse, BilibiliLoginStatusResponse
 
 STAGE_BILIBILI_LOGIN = "bilibili_login"
@@ -26,7 +25,7 @@ STAGE_BILIBILI_LOGIN = "bilibili_login"
 router = APIRouter(
     prefix="/v1/bilibili",
     tags=["v1"],
-    responses={401: {"model": ErrorResponse}},
+    responses=ADMIN_RESPONSES,
 )
 
 

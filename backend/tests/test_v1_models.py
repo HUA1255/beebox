@@ -51,7 +51,6 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     # A configured storage root is expected to exist (the installer creates it);
     # downloads refuse to invent a missing volume.
     (tmp_path / "models-root").mkdir(parents=True)
-    monkeypatch.delenv("BEEBOX_API_TOKEN", raising=False)
     monkeypatch.setenv("BEEBOX_INLINE_LOCAL_TRANSCRIPTION", "1")
     monkeypatch.setenv("BEEBOX_DELETE_DERIVED_ON_COMPLETE", "1")
     fake_speech_env(
@@ -60,9 +59,9 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         text="model lifecycle",
         duration=1.0,
     )
-    from backend.app import create_app
+    from support import admin_client
 
-    return TestClient(create_app())
+    return admin_client(monkeypatch)
 
 
 def get_model(client: TestClient, model_id: str = MODEL_ID) -> dict:

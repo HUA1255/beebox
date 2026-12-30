@@ -58,8 +58,11 @@ Downloads use a short-lived ticket from `POST /v1/resource-tickets` when a
 client cannot attach an `Authorization` header. It is scoped to one path and
 method, expires after 60 seconds and is accepted exactly once.
 
-A manually started development backend is unauthenticated unless
-`BEEBOX_API_TOKEN` is set.
+The original `BEEBOX_API_TOKEN` retains full administrator access. Give ordinary
+clients a separate `BEEBOX_BUSINESS_TOKEN` and rotate any previously shared
+administrator credential. Business clients share job and file data. Tickets
+only cover file content and exports. Without either token, loopback development
+permits business requests but refuses administration. See [access control](access-control.md).
 
 ## Diagnostics
 

@@ -310,27 +310,53 @@ function Get-BeeBoxDevToken {
     return $token
 }
 
+function New-BeeBoxDevEnvironment {
+    param([System.Collections.IDictionary]$Settings)
+
+    # A missing optional token must clear the parent shell's value in the child.
+    $environment = @{ BEEBOX_BUSINESS_TOKEN = $null }
+    foreach ($key in $Settings.Keys) {
+        $environment[$key] = [string]$Settings[$key]
+    }
+    return $environment
+}
+
 function Assert-BeeBoxDevTokenDistinct {
     <#
     .SYNOPSIS
-        The dev token must never equal the production token.
+        Check both roles against all known production credentials.
     #>
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][string]$DevSettingsPath,
-        [Parameter(Mandatory = $true)][string]$ProdSettingsPath
+        [Parameter(Mandatory = $true)][string]$ProdSettingsPath,
+        [string]$ProdToken,
+        [System.Collections.IDictionary]$DevSettings
     )
 
-    $devToken = Get-BeeBoxEnvValue -Path $DevSettingsPath -Name 'BEEBOX_API_TOKEN'
-    $prodToken = Get-BeeBoxEnvValue -Path $ProdSettingsPath -Name 'BEEBOX_API_TOKEN'
-    if ([string]::IsNullOrWhiteSpace($prodToken)) {
-        Write-Warn "Production settings '$ProdSettingsPath' are unreadable or have no token; token uniqueness was not verified. Read it from an elevated prompt once to confirm."
+    $dev = $DevSettings
+    if (!$dev) { $dev = Read-BeeBoxEnvFile $DevSettingsPath }
+    if ([string]::IsNullOrWhiteSpace($dev['BEEBOX_API_TOKEN'])) { throw 'Missing dev administrator token.' }
+    if ($dev.Contains('BEEBOX_BUSINESS_TOKEN')) {
+        $business = ([string]$dev['BEEBOX_BUSINESS_TOKEN']).Trim()
+        if (!$business -or $business -ceq $dev['BEEBOX_API_TOKEN'].Trim()) {
+            throw 'Dev business token must be non-empty and distinct from the administrator token.'
+        }
+    }
+    $prod = Read-BeeBoxEnvFile $ProdSettingsPath
+    $known = @($prod['BEEBOX_API_TOKEN'], $prod['BEEBOX_BUSINESS_TOKEN'], $ProdToken) |
+        ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ }
+    foreach ($key in @('BEEBOX_API_TOKEN', 'BEEBOX_BUSINESS_TOKEN')) {
+        $value = ([string]$dev[$key]).Trim()
+        if ($value -and $known -contains $value) {
+            throw "The dev $key matches a production credential. Replace it in the dev settings."
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($prod['BEEBOX_API_TOKEN'])) {
+        Write-Warn "Production settings unavailable or incomplete. Verify token separation manually."
         return
     }
-    if (-not [string]::IsNullOrWhiteSpace($devToken) -and $devToken -eq $prodToken) {
-        throw 'The dev instance uses the production Bearer token. Delete BEEBOX_API_TOKEN from the dev settings file and restart the dev instance.'
-    }
-    Write-Ok 'The dev and production Bearer tokens are different.'
+    Write-Ok 'Dev tokens differ from known production tokens.'
 }
 
 function Set-BeeBoxDevSecretsAcl {
@@ -546,11 +572,12 @@ function Get-BeeBoxListeningProcessIds {
 
 function Show-BeeBoxDevLogTail {
     param([Parameter(Mandatory = $true)]$Layout, [int]$Lines = 20)
+    $settings = Read-BeeBoxEnvFile $Layout.SettingsPath
     foreach ($file in @($Layout.ServerOutLog, $Layout.ServerErrorLog)) {
         if (Test-Path -LiteralPath $file -PathType Leaf) {
             Write-Warn "Log: $file"
             Get-Content -LiteralPath $file -Tail $Lines -ErrorAction SilentlyContinue |
-                ForEach-Object { Write-Info "  $_" }
+                ForEach-Object { Write-Info "  $(Protect-BeeBoxDiagnostic $_ $settings)" }
         }
     }
 }
@@ -624,7 +651,7 @@ function Start-BeeBoxDevInstance {
             Write-DryRun "Generate a random dev-only Bearer token in $($Layout.SettingsPath)."
         }
         Write-DryRun "Restrict the ACL on $($Layout.SecretsDir) to the current user, SYSTEM and Administrators."
-        Write-DryRun "Verify the dev token differs from the production token in $($Layout.ProdSettingsPath)."
+        Write-DryRun "Verify dev credentials differ from all known production credentials in $($Layout.ProdSettingsPath)."
         Write-DryRun "Start '$($Layout.PythonPath)' -m backend.server --host 127.0.0.1 --port $($Layout.Port) from '$($Layout.Checkout)'."
         Write-DryRun "Dev environment: BEEBOX_DEV_INSTANCE=1, BEEBOX_DATA_DIR=$($Layout.DataDir), BEEBOX_MODEL_STORAGE_ROOT=$($Layout.ModelRoot) (read-only), BEEBOX_MODEL_CACHE_ROOT=$($Layout.ModelCacheRoot), BEEBOX_LOG_DIR=$($Layout.LogDir)."
         Write-DryRun "Redirect stdout/stderr to $($Layout.ServerOutLog) / $($Layout.ServerErrorLog) and write $($Layout.PidFile)."
@@ -633,6 +660,7 @@ function Start-BeeBoxDevInstance {
         return
     }
 
+    Assert-BeeBoxDevTokenDistinct -DevSettingsPath $Layout.SettingsPath -ProdSettingsPath $Layout.ProdSettingsPath -DevSettings $settings
     Write-Step 'Preparing the dev root'
     foreach ($directory in @($Layout.DevRoot, $Layout.DataDir, $Layout.SecretsDir, $Layout.LogDir, $Layout.ModelCacheRoot)) {
         New-Item -ItemType Directory -Force -Path $directory | Out-Null
@@ -651,20 +679,21 @@ function Start-BeeBoxDevInstance {
     else {
         Write-Ok "Generated a new dev-only Bearer token in $($Layout.SettingsPath)."
     }
-    Assert-BeeBoxDevTokenDistinct -DevSettingsPath $Layout.SettingsPath -ProdSettingsPath $Layout.ProdSettingsPath
 
     Write-Step "Starting the dev instance on port $($Layout.Port)"
+
+    $environment = New-BeeBoxDevEnvironment $settings
     $previous = @{}
-    foreach ($key in $settings.Keys) {
-        $previous[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
-        [Environment]::SetEnvironmentVariable($key, [string]$settings[$key], 'Process')
-    }
     try {
+        foreach ($key in $environment.Keys) {
+            $previous[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
+            [Environment]::SetEnvironmentVariable($key, [string]$environment[$key], 'Process')
+        }
         $arguments = @('-m', 'backend.server', '--host', '127.0.0.1', '--port', [string]$Layout.Port)
         $process = Start-Process -FilePath $Layout.PythonPath -ArgumentList $arguments -WorkingDirectory $Layout.Checkout -RedirectStandardOutput $Layout.ServerOutLog -RedirectStandardError $Layout.ServerErrorLog -PassThru -WindowStyle Hidden
     }
     finally {
-        foreach ($key in $settings.Keys) {
+        foreach ($key in $previous.Keys) {
             [Environment]::SetEnvironmentVariable($key, $previous[$key], 'Process')
         }
     }
@@ -689,10 +718,10 @@ function Start-BeeBoxDevInstance {
         Write-Ok "The dev token is accepted (queue paused=$($queue.paused), length=$($queue.length))."
     }
     catch {
-        Write-Warn "The dev instance did not become healthy: $($_.Exception.Message)"
+        Write-Warn "The dev instance did not become healthy: $(Protect-BeeBoxDiagnostic $_.Exception.Message $settings)"
         Show-BeeBoxDevLogTail -Layout $Layout
         Stop-BeeBoxDevInstance -Layout $Layout | Out-Null
-        throw
+        throw (Protect-BeeBoxDiagnostic $_.Exception.Message $settings)
     }
 
     Write-Step 'Dev instance summary'
@@ -1064,7 +1093,9 @@ function New-BeeBoxRealTestEnvironment {
     param(
         [Parameter(Mandatory = $true)]$Layout,
         [Parameter(Mandatory = $true)][string]$MediaDir,
-        [string]$DevToken
+        [string]$DevToken,
+        [string]$ProdToken,
+        [string]$ProdSettingsPath
     )
 
     $values = Read-BeeBoxEnvFile -Path $Layout.SettingsPath
@@ -1075,10 +1106,10 @@ function New-BeeBoxRealTestEnvironment {
         }
     }
 
-    $environment = @{}
-    foreach ($key in $values.Keys) {
-        $environment[$key] = [string]$values[$key]
-    }
+    if ($DevToken) { $values['BEEBOX_API_TOKEN'] = $DevToken }
+    if (!$ProdSettingsPath) { $ProdSettingsPath = $Layout.ProdSettingsPath }
+    Assert-BeeBoxDevTokenDistinct -DevSettingsPath $Layout.SettingsPath -ProdSettingsPath $ProdSettingsPath -DevSettings $values -ProdToken $ProdToken
+    $environment = New-BeeBoxDevEnvironment $values
     if (-not (Resolve-FullPath $environment['BEEBOX_DATA_DIR']).Equals((Resolve-FullPath $Layout.DataDir), [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "The dev settings data directory '$($environment['BEEBOX_DATA_DIR'])' does not match the isolated dev layout '$($Layout.DataDir)'. Re-run dev-instance.ps1 -Action Start."
     }
@@ -1091,9 +1122,6 @@ function New-BeeBoxRealTestEnvironment {
     $environment['BEEBOX_REAL_MEDIA_DIR'] = (Resolve-FullPath $MediaDir)
     $environment['BEEBOX_BASE_URL'] = $Layout.Url
     $environment['BEEBOX_REAL_TEST_RESULTS_TIMESTAMP'] = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
-    if ($DevToken) {
-        $environment['BEEBOX_API_TOKEN'] = $DevToken
-    }
     foreach ($passthrough in @('BEEBOX_REAL_ALIGNMENT_AUDIO', 'BEEBOX_REAL_DIARIZATION_AUDIO', 'BEEBOX_REAL_MODEL_DOWNLOAD_TIMEOUT', 'BEEBOX_REAL_MODEL_TASK_TIMEOUT')) {
         $value = [Environment]::GetEnvironmentVariable($passthrough, 'Process')
         if (-not [string]::IsNullOrWhiteSpace($value)) {

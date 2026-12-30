@@ -226,7 +226,7 @@ Check: the job reaches `succeeded`, `/v1/jobs/{id}/result` contains segments and
 - **Bilibili login**: open `deploy/windows/bilibili-login.cmd` or visit Platform credentials in the console. Sign in if prompted. Scan and confirm in the Bilibili app, then wait for success before closing the page. Existing TV sessions need one new scan to switch to Web.
 - **YouTube without login**: follow [deploy/windows/README.md](deploy/windows/README.md#youtube-免登录与年龄限制-cookie) to check out the bgutil provider version matching the plugin. If YouTube asks for human verification, check Platform credentials in the console or `youtube_provider` in `/v1/health`. The default script mode checks for Deno, the script entry point, and matching versions locally without contacting YouTube.
 - **Age-restricted YouTube videos**: on the same page, choose, drop, or paste a Netscape-format `cookies.txt` from your own account, confirm the upload, then retry the job. The earliest expiry shown applies to individual cookies with an expiry date. The session may expire at a different time.
-- **LAN access**: the service listens on `0.0.0.0:17494` by default; other machines call it with the same Bearer token. Do not expose it to the internet.
+- **LAN access**: the service listens on `0.0.0.0:17494` by default; issue a separate business token to ordinary clients. Do not expose it to the internet.
 
 **9. Upgrade and roll back (maintainer)**
 
@@ -409,7 +409,7 @@ openapi.json           API contract snapshot
 
 - **Platform**: Windows 11 + NVIDIA GPU is currently the only supported production environment. macOS / Linux can be used for development and some model verification.
 - **Queue**: one GPU, one queue, concurrency 1, no priorities; a long job blocks the GPU jobs behind it. Video jobs with platform subtitles are not affected.
-- **Users**: a single token, with no multiple users, permission levels, or quotas. Not suitable for exposure to the internet.
+- **Users**: separate operator and business tokens, with shared job data and no quotas. Not suitable for exposure to the internet.
 - **Diarization**: short interjections and hosts can be split into several labels, speaker changes can cut a sentence in two, and overlapping speech may be attributed inaccurately. When a very short clip yields no speaker turns, the whole clip is output as one speaker and the stage log records `single_speaker_fallback`.
 - **Timestamps**: BeeBox uses the timing from platform subtitles and skips character-level alignment and speaker diarization for those jobs. Models that do not emit timestamps natively (such as Fun-ASR-Nano and Cohere Transcribe) currently get only segment-level timing.
 - **Real time**: no streaming or real-time transcription; only files and links.
@@ -448,7 +448,8 @@ Model expansion is covered in the [model roadmap](docs/asr-models-roadmap.md).
 | Variable | Purpose |
 | --- | --- |
 | `BEEBOX_DATA_DIR` | Data directory: database, uploads, derived audio, exports, and caches |
-| `BEEBOX_API_TOKEN` | Bearer token; required on a non-loopback address, and once set every `/v1` endpoint except health requires it |
+| `BEEBOX_API_TOKEN` | Administrator token, required on non-loopback addresses. Existing tokens retain full access |
+| `BEEBOX_BUSINESS_TOKEN` | Optional separate token for ordinary clients. See [permissions and migration](docs/access-control.md) |
 | `BEEBOX_MODEL_STORAGE_ROOT` | Storage root for models and framework caches |
 | `BEEBOX_RETENTION_DAYS` | Days to keep results, default 30 |
 | `BEEBOX_DOWNLOAD_PROXY` | HTTP(S) proxy for video metadata, subtitle, audio, and direct media downloads, also used to expand X `t.co` short links; direct connection when unset, and the proxy address never appears in results or logs |

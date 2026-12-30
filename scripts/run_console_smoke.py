@@ -168,6 +168,7 @@ def configure_environment(data_dir: Path, token: str, model_source: Path) -> Non
             "BEEBOX_MODEL_SOURCE_DIR": str(model_source),
             "BEEBOX_MODEL_SOURCE_COPY_DELAY_MS": str(SMOKE_MODEL_COPY_DELAY_MS),
             "BEEBOX_API_TOKEN": token,
+            "BEEBOX_BUSINESS_TOKEN": "synthetic-worker",
             "BEEBOX_SPEECH_ENGINE": "fake",
             "BEEBOX_SPEECH_FAKE_RESULT": json.dumps(FAKE_SPEECH_RESULT, ensure_ascii=False),
             "BEEBOX_VIDEO_PLATFORM": "fake",

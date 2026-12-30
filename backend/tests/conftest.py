@@ -26,6 +26,15 @@ import pytest
 from support import DEFAULT_FIXTURE_SECONDS, make_wav_bytes
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    # Some test modules import the app during collection, before fixtures run.
+    # Only credentials explicitly set by a test may reach the app or a child.
+    credentials = pytest.MonkeyPatch()
+    config.add_cleanup(credentials.undo)
+    credentials.delenv("BEEBOX_API_TOKEN", raising=False)
+    credentials.delenv("BEEBOX_BUSINESS_TOKEN", raising=False)
+
+
 @pytest.fixture(autouse=True)
 def _isolated_speech_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every test starts on the production engine unless it opts into the fake."""

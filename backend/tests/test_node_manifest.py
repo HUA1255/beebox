@@ -94,6 +94,7 @@ def client(tmp_path, monkeypatch, fake_speech):
     monkeypatch.setenv("BEEBOX_MODEL_STORAGE_ROOT", str(tmp_path / "models"))
     monkeypatch.setenv("BEEBOX_SECRETS_DIR", str(tmp_path / "secrets"))
     monkeypatch.setenv("BEEBOX_API_TOKEN", "synthetic")
+    monkeypatch.setenv("BEEBOX_BUSINESS_TOKEN", "synthetic-worker")
     monkeypatch.setenv("BEEBOX_VIDEO_PLATFORM", "fake")
     monkeypatch.setenv("BEEBOX_VIDEO_FAKE_ROOT", str(tmp_path))
     monkeypatch.setenv("BEEBOX_YOUTUBE_PO_TOKEN_PROVIDER", "off")
@@ -107,6 +108,9 @@ def test_live_manifest_requires_business_access(client):
     assert body.status_code == 200
     parsed = Manifest.model_validate(body.json())
     assert parsed.product_version == client.get("/v1/health").json()["version"]
+    worker = client.get("/v1/capabilities", headers={"Authorization": "Bearer synthetic-worker"})
+    assert worker.status_code == 200
+    assert Manifest.model_validate(worker.json()) == parsed
     client.headers.clear()
     assert client.get("/v1/capabilities").status_code == 401
 

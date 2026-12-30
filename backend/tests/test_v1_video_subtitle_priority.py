@@ -56,7 +56,6 @@ def _build_client(
 ) -> TestClient:
     monkeypatch.setenv("BEEBOX_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("BEEBOX_MODEL_STORAGE_ROOT", str(tmp_path / "models-root"))
-    monkeypatch.delenv("BEEBOX_API_TOKEN", raising=False)
     monkeypatch.setenv("BEEBOX_VIDEO_PLATFORM", "fake")
     monkeypatch.setenv("BEEBOX_VIDEO_FAKE_ROOT", str(FIXTURE_ROOT))
     monkeypatch.setenv("BEEBOX_INLINE_LOCAL_TRANSCRIPTION", "1")
@@ -80,9 +79,9 @@ def _build_client(
                 "message": "ASR must not run for platform-subtitle jobs",
             },
         )
-    from backend.app import create_app
+    from support import admin_client
 
-    return TestClient(create_app())
+    return admin_client(monkeypatch)
 
 
 @pytest.fixture

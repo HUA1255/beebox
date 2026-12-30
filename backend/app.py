@@ -19,7 +19,13 @@ from backend.services import retention
 from backend.services.tasks import mark_interrupted_tasks, resume_queued_tasks
 from backend.services.errors import BeeBoxError
 from backend.v1 import register_v1_routes
-from backend.v1.auth import is_authenticated, supplied_bearer_token
+from backend.v1.auth import (
+    allows_local_business,
+    bearer_role,
+    is_business_route,
+    supplied_bearer_token,
+    validate_credentials,
+)
 from backend.v1.errors import (
     STAGE_AUTH,
     STAGE_ROUTING,
@@ -36,8 +42,8 @@ def _is_v1_path(path: str) -> bool:
     return path == "/v1" or path.startswith("/v1/")
 
 
-def _query_credentials(request: Request) -> tuple[str, str]:
-    """Strip ``api_token``/``resource_ticket`` from the query string.
+def _query_credentials(request: Request) -> tuple[bool, str]:
+    """Strip Bearer credentials and single-use tickets from the query string.
 
     Removing them before routing keeps credentials out of access logs and out
     of any handler that echoes query parameters (ADR-0011).
@@ -46,13 +52,14 @@ def _query_credentials(request: Request) -> tuple[str, str]:
         request.scope.get("query_string", b"").decode("utf-8", errors="replace"),
         keep_blank_values=True,
     )
-    supplied_query_token = next((value for key, value in query_items if key == "api_token"), "")
+    query_tokens = {"api_token", "business_token"}
+    supplied_query_token = any(key in query_tokens for key, _ in query_items)
     supplied_resource_ticket = next(
         (value for key, value in query_items if key == "resource_ticket"),
         "",
     )
     request.scope["query_string"] = urlencode(
-        [(key, value) for key, value in query_items if key not in {"api_token", "resource_ticket"}],
+        [(key, value) for key, value in query_items if key not in query_tokens and key != "resource_ticket"],
         doseq=True,
     ).encode("utf-8")
     return supplied_query_token, supplied_resource_ticket
@@ -94,6 +101,7 @@ def create_app() -> FastAPI:
     # The dev instance must not even start when one of its writable paths
     # points at production (ADR-0010, ticket #55).
     config.validate_dev_instance_paths()
+    validate_credentials()
     app = FastAPI(
         title="BeeBox API",
         description="BeeBox local voice service API",
@@ -174,11 +182,8 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def authenticate_request(request: Request, call_next):
-        path = request.url.path
+        path = request.scope["path"]
         supplied_query_token, supplied_resource_ticket = _query_credentials(request)
-
-        if request.method == "OPTIONS":
-            return await call_next(request)
 
         if not _is_v1_path(path):
             # Retired API paths and the console are not behind the /v1
@@ -196,17 +201,31 @@ def create_app() -> FastAPI:
                 headers={"WWW-Authenticate": "Bearer"},
             )
 
-        if path in PUBLIC_PATHS:
+        if len(request.headers.getlist("authorization")) > 1:
+            return error_response(
+                401, "Multiple Authorization headers are not accepted",
+                "AUTH_INVALID_TOKEN", STAGE_AUTH, headers={"WWW-Authenticate": "Bearer"},
+            )
+
+        if request.method == "GET" and path in PUBLIC_PATHS:
             return await call_next(request)
 
-        if is_authenticated(request):
-            # The configured token matched, or loopback development has none:
-            # there is nothing to compare (the startup guard refuses
-            # non-loopback binds without a token).
+        role = bearer_role(request)
+        if role == "admin":
             return await call_next(request)
+        business = is_business_route(request.method, path)
+        if role == "business":
+            if not business:
+                return error_response(
+                    403, "Administrator token required", "AUTH_ADMIN_REQUIRED", STAGE_AUTH
+                )
+            return await call_next(request)
+        if business and not supplied_resource_ticket and "authorization" not in request.headers:
+            if allows_local_business():
+                return await call_next(request)
 
         header_token = supplied_bearer_token(request)
-        if not header_token and supplied_resource_ticket:
+        if "authorization" not in request.headers and supplied_resource_ticket:
             if resource_tickets.consume(supplied_resource_ticket, path, request.method):
                 return await call_next(request)
             return error_response(
@@ -220,7 +239,7 @@ def create_app() -> FastAPI:
         if not header_token:
             return error_response(
                 401,
-                "Authorization: Bearer <BEEBOX_API_TOKEN> is required",
+                "Authorization: Bearer <token> is required",
                 "AUTH_REQUIRED",
                 STAGE_AUTH,
                 headers={"WWW-Authenticate": "Bearer"},

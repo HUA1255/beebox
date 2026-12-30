@@ -25,7 +25,10 @@ WAIT_TIMEOUT_SECONDS = 60.0
 
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    return make_client(tmp_path, monkeypatch)
+    token = "synthetic-operator"
+    caller = make_client(tmp_path, monkeypatch, api_token=token)
+    caller.headers["Authorization"] = f"Bearer {token}"
+    return caller
 
 
 def make_client(
