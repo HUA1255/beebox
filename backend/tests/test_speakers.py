@@ -29,7 +29,7 @@ def make_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(task_service, "start_task_in_background", lambda _task_id: None)
     from backend.app import create_app
 
-    client = TestClient(create_app())
+    client = TestClient(create_app(access_mode="local"), client=("127.0.0.1", 4321))
     init_db()
     return client
 

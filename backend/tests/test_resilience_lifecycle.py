@@ -351,7 +351,7 @@ def test_retry_failed_reuses_completed_chunk_and_rebuilds_aligned_segments(
 
     from backend.app import create_app
 
-    with TestClient(create_app()) as client:
+    with TestClient(create_app(access_mode="local"), client=("127.0.0.1", 4321)) as client:
         response = client.post(f"/v1/jobs/{task_id}/retry")
         assert response.status_code == 200, response.text
         assert response.json()["status"] == "queued"

@@ -766,7 +766,7 @@ def test_admin_routes_are_protected_even_on_loopback(client, monkeypatch, method
     monkeypatch.delenv("BEEBOX_API_TOKEN")
     assert bare.request(method, path, headers=headers).status_code == 403
     monkeypatch.delenv("BEEBOX_BUSINESS_TOKEN")
-    assert bare.get("/v1/errors").status_code == 200
+    assert bare.get("/v1/errors").status_code == 401
     assert_unified_error(
         bare.request(method, path), status=401, code="AUTH_REQUIRED", stage="auth"
     )
@@ -809,3 +809,24 @@ def test_explicit_empty_token_never_enables_tokenless_business(client, monkeypat
     monkeypatch.setenv(key, "  ")
     with pytest.raises(RuntimeError, match=key):
         create_app()
+
+
+def test_trusted_source_submits_and_downloads_without_gaining_administration(client):
+    from backend.app import create_app
+
+    peer = "192.0.2.7"
+    app = create_app(access_mode="trusted-network", trusted_source=peer)
+    caller = TestClient(app, client=(peer, 4321))
+    job_id = create_job(caller, upload(caller)["id"])["id"]
+    assert wait_for(caller, job_id)["status"] == "succeeded"
+    path = f"/v1/jobs/{job_id}/exports/md"
+    params = {"resource_ticket": _issue_ticket(caller, path)["ticket"]}
+    other = TestClient(app, client=("192.0.2.8", 4321))
+    assert other.get(path, params=params).status_code == 401
+    assert caller.get(path, params=params).status_code == 200
+    assert caller.get(path, params=params).status_code == 401
+    assert caller.get(path).status_code == 200
+    for method, template in ADMIN_ROUTES:
+        target = template.format(model_id="example", job_id=job_id, file_id="example")
+        assert caller.request(method, target).status_code == 401
+    assert other.get("/v1/admin/youtube-cookie", headers=AUTHORIZED).status_code == 200

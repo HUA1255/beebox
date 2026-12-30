@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 import ipaddress
 import os
@@ -23,6 +24,48 @@ INGEST_MODE_REFERENCE = "reference"
 INGEST_MODE_COPY = "copy"
 INGEST_MODES = (INGEST_MODE_REFERENCE, INGEST_MODE_COPY)
 DEFAULT_INGEST_MODE = INGEST_MODE_REFERENCE
+
+
+@dataclass(frozen=True)
+class BusinessAccess:
+    mode: str = "token"
+    trusted_source: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.mode in {"token", "local"}:
+            if self.trusted_source is not None:
+                raise RuntimeError("Only trusted-network accepts a trusted source")
+            return
+        if self.mode != "trusted-network":
+            raise RuntimeError("Unknown access mode")
+        address = _direct_ip(self.trusted_source)
+        if address is None or address.is_loopback:
+            raise RuntimeError("Trusted network requires one exact remote IP address")
+
+    def allows_source(self, peer: str | None) -> bool:
+        address = _direct_ip(peer)
+        if address is None or self.mode == "token":
+            return False
+        if self.mode == "local":
+            return address.is_loopback
+        return address == _direct_ip(self.trusted_source)
+
+
+def _direct_ip(value: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    if not isinstance(value, str) or "%" in value:
+        return None
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return None
+    if address.is_unspecified or address.is_multicast or address.is_link_local:
+        return None
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped:
+            return None
+    elif address.is_reserved or address.packed[0] == 0:
+        return None
+    return address
 
 
 def is_loopback_address(value: str) -> bool:

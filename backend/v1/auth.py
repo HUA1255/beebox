@@ -79,8 +79,3 @@ _BUSINESS_PATHS = {
 def is_business_route(method: str, path: str) -> bool:
     pattern = _BUSINESS_PATHS.get(method)
     return pattern is not None and pattern.fullmatch(path) is not None
-
-
-def allows_local_business() -> bool:
-    """Legacy development only. The bind guard still requires a token off loopback."""
-    return TOKEN_ENV_VAR not in os.environ and "BEEBOX_BUSINESS_TOKEN" not in os.environ

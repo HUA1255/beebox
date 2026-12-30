@@ -30,7 +30,7 @@ It runs on a single consumer GPU, and your models and data never leave your mach
 | 📥 **Direct media URLs too** | Hand over the download URL of an audio or video file and BeeBox fetches and transcribes it; the title, author, platform, and page URL the caller sends are copied into the result as is. Every redirect hop is checked, so it can't be steered into your private network |
 | 💪 **Long recordings survive interruptions** | Long audio is split into chunks and each chunk is saved as it finishes. After a restart, jobs resume from the last chunk and queued jobs stay queued |
 | 🔌 **One API for everything** | A single `/v1` HTTP API: upload, create a job, poll, fetch the result. Scripts, apps, and AI agents can call it directly |
-| 🔒 **Your data stays home** | All inference is local; source media is deleted after use; LAN access requires a token; platform credentials are write-only |
+| 🔒 **Your data stays home** | All inference is local; source media is deleted after use; token access by default; platform credentials are write-only |
 | 🧩 **More than 20 local models** | Whisper, SenseVoice, Paraformer, FireRedASR2, Granite, Voxtral, and more, chosen by language and speed |
 | 🛠️ **Low-maintenance operations** | Runs as a Windows service that starts at boot and restarts after a crash; upgrade or roll back with one command |
 
@@ -110,7 +110,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy\windows\dev-instance.ps1 -Acti
 powershell -ExecutionPolicy Bypass -File .\deploy\windows\dev-instance.ps1 -Action Status -ModelRoot '<ModelRoot>'
 ```
 
-On a separate machine, run `uv run python -m backend.server --host 127.0.0.1 --port 17494` after `uv sync --frozen` for a quick local session. Install parameters, directory layout, upgrades, and rollback are covered in [deploy/windows/README.md](deploy/windows/README.md) (in Chinese).
+Set an administrator token or explicitly opt in to [local business access](docs/access-control.md). On a separate machine, run `uv run python -m backend.server --host 127.0.0.1 --port 17494` after `uv sync --frozen` for a quick local session. Install parameters, directory layout, upgrades, and rollback are covered in [deploy/windows/README.md](deploy/windows/README.md) (in Chinese).
 
 ---
 

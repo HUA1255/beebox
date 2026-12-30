@@ -532,7 +532,7 @@ def _make_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.delenv("BEEBOX_API_TOKEN", raising=False)
     from backend.app import create_app
 
-    return TestClient(create_app())
+    return TestClient(create_app(access_mode="local"), client=("127.0.0.1", 4321))
 
 
 def _wait_for_task(client: TestClient, task_id: str, predicate, description: str) -> dict:

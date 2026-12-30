@@ -58,8 +58,10 @@ def _start_parent_watchdog(parent_pid: int | None) -> None:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run the BeeBox backend server")
+    parser = argparse.ArgumentParser(allow_abbrev=False, description="Run the BeeBox backend server")
     parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--access-mode", default="token")
+    parser.add_argument("--trusted-source")
     parser.add_argument("--port", type=int, default=config.DEFAULT_PORT)
     parser.add_argument("--data-dir", default=None)
     parser.add_argument("--parent-pid", type=int, default=None)
@@ -104,12 +106,22 @@ def main(argv: list[str] | None = None) -> None:
     # A LAN/Tailscale bind without a Bearer token is refused before uvicorn
     # starts (ADR-0011); the Windows deployment passes --host 0.0.0.0.
     try:
+        if args.host.lower() == "localhost":
+            args.host = "127.0.0.1"
         config.validate_bind_security(args.host)
+        if args.access_mode == "local" and not config.is_loopback_address(args.host):
+            raise RuntimeError("Local access requires a loopback listener")
+        from backend.app import create_app
+
+        app = create_app(access_mode=args.access_mode, trusted_source=args.trusted_source)
     except RuntimeError as exc:
         raise SystemExit(f"error: {exc}") from exc
     # log_config=None keeps uvicorn's records on the root logger configured
     # above instead of installing its own non-UTF-8 console handler.
-    uvicorn.run("backend.app:app", host=args.host, port=args.port, log_level="info", log_config=None)
+    uvicorn.run(
+        app, host=args.host, port=args.port, log_level="info", log_config=None,
+        proxy_headers=False, access_log=False, workers=1,
+    )
 
 
 if __name__ == "__main__":

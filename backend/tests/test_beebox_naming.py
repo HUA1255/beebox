@@ -57,7 +57,8 @@ def test_legacy_asrbox_api_token_is_not_read(monkeypatch, tmp_path) -> None:
     from backend.app import create_app
 
     with TestClient(create_app()) as client:
-        assert client.get("/v1/files").status_code == 200
+        assert client.get("/v1/files").status_code == 401
+        assert client.get("/v1/files", headers={"Authorization": "Bearer legacy-token"}).status_code == 401
 
     monkeypatch.delenv("ASRBOX_API_TOKEN")
     monkeypatch.setenv("BEEBOX_API_TOKEN", "current-token")

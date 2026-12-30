@@ -30,7 +30,7 @@
 | 📥 **音视频直链也能转** | 给一个音视频文件的下载地址，BeeBox 下载后识别；调用方带的标题、作者、平台、原页面原样写进结果。每一跳跳转都校验目标地址，不会被引去访问内网 |
 | 💪 **长录音不怕断** | 长录音自动分块，每块结果即时落库。服务重启后从断点继续，排队中的任务原样保留 |
 | 🔌 **一套接口搞定** | 统一的 `/v1` HTTP 接口：上传、建任务、轮询、取结果，脚本、应用、AI Agent 都能直接调用 |
-| 🔒 **数据不出门** | 全部本地推理；源媒体用完即删；局域网访问必须带 token；平台凭证只写不读 |
+| 🔒 **数据不出门** | 全部本地推理；源媒体用完即删；默认使用令牌；平台凭证只写不读 |
 | 🧩 **20 多个本地模型可选** | Whisper、SenseVoice、Paraformer、FireRedASR2、Granite、Voxtral 等，按语言和速度选用 |
 | 🛠️ **省心的运维** | 作为 Windows 服务运行，开机自启、崩溃自动重启；一条命令按版本号升级或回滚 |
 
@@ -110,7 +110,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy\windows\dev-instance.ps1 -Acti
 powershell -ExecutionPolicy Bypass -File .\deploy\windows\dev-instance.ps1 -Action Status -ModelRoot '<ModelRoot>'
 ```
 
-单独一台机器临时运行，`uv sync --frozen` 后直接执行 `uv run python -m backend.server --host 127.0.0.1 --port 17494` 即可。完整的安装参数、目录结构、升级与回滚见 [deploy/windows/README.md](deploy/windows/README.md)。
+临时运行前设置管理员令牌，或按[访问模式](docs/access-control.md)显式选择本机业务访问。`uv sync --frozen` 后直接执行 `uv run python -m backend.server --host 127.0.0.1 --port 17494` 即可。完整的安装参数、目录结构、升级与回滚见 [deploy/windows/README.md](deploy/windows/README.md)。
 
 ---
 

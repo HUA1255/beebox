@@ -30,6 +30,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+& "$PSScriptRoot/test-access.ps1"
 Import-Module (Join-Path $PSScriptRoot 'BeeBox.DevInstance.psm1') -Force
 
 if (-not $WorkDirectory) {
