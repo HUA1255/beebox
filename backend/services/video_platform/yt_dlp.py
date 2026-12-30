@@ -529,8 +529,10 @@ class YtDlpVideoPlatform:
         ffmpeg_location = _ffmpeg_location()
         if ffmpeg_location:
             platform_options["ffmpeg_location"] = ffmpeg_location
-        cookie_file = cookie_file_path()
+        # Login-required jobs are gated before downloading. An optional
+        # credential must not block explicitly anonymous audio.
         try:
+            cookie_file = cookie_file_path()
             if cookie_file.is_file() and cookie_file.stat().st_size > 0:
                 # Ticket #46: this is the credential to read. Ticket #67: a
                 # yt-dlp session gets a temporary copy (``_credential_session``)
@@ -538,7 +540,7 @@ class YtDlpVideoPlatform:
                 # login and daily-refresh flows are the only writers of the
                 # real file.
                 platform_options["cookiefile"] = str(cookie_file)
-        except OSError:
+        except (OSError, RuntimeError, ValueError):
             pass
         return platform_options
 

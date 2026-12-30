@@ -1062,3 +1062,16 @@ def test_daily_refresh_and_a_running_session_do_not_overwrite_each_other(
     assert credential.stat().st_mtime_ns >= stale_mtime_ns
     replace.assert_called_once()
     assert Path(replace.call_args.args[1]) == credential
+
+
+@pytest.mark.parametrize("error", [OSError, RuntimeError])
+def test_anonymous_audio_survives_an_unreadable_login(tmp_path, monkeypatch, error):
+    from support import break_bilibili_login_path
+
+    monkeypatch.setenv("BEEBOX_SECRETS_DIR", str(tmp_path))
+    break_bilibili_login_path(monkeypatch, tmp_path, error)
+    install(monkeypatch, AudioYoutubeDL)
+    ref = parse_video_url(BILIBILI_VIDEO_URL)
+    audio = YtDlpVideoPlatform().download_audio(ref, tmp_path / "audio.wav")
+    assert audio.read_bytes() == b"RIFFfake"
+    assert "cookiefile" not in AudioYoutubeDL.instances[0].options

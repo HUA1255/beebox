@@ -1053,6 +1053,32 @@
         "title": "JobSourceRequest",
         "type": "object"
       },
+      "LinkReadiness": {
+        "properties": {
+          "asr": {
+            "description": "Explicit prefer=asr with default diarization",
+            "title": "Asr",
+            "type": "boolean"
+          },
+          "asr_without_diarization": {
+            "description": "Explicit prefer=asr and diarization=false",
+            "title": "Asr Without Diarization",
+            "type": "boolean"
+          },
+          "subtitles": {
+            "description": "Can request platform subtitles if the work provides them",
+            "title": "Subtitles",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "asr",
+          "asr_without_diarization",
+          "subtitles"
+        ],
+        "title": "LinkReadiness",
+        "type": "object"
+      },
       "ModelDownloadState": {
         "description": "The download worker as seen by a caller (ticket #41).",
         "properties": {
@@ -1239,6 +1265,58 @@
           "total"
         ],
         "title": "ModelListResponse",
+        "type": "object"
+      },
+      "NodeManifest": {
+        "properties": {
+          "capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/TranscriptionCapability"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "document": {
+            "const": "node.manifest",
+            "title": "Document",
+            "type": "string"
+          },
+          "instance_id": {
+            "minLength": 1,
+            "title": "Instance Id",
+            "type": "string"
+          },
+          "product": {
+            "const": "beebox",
+            "title": "Product",
+            "type": "string"
+          },
+          "product_version": {
+            "minLength": 1,
+            "title": "Product Version",
+            "type": "string"
+          },
+          "protocol": {
+            "const": 1,
+            "title": "Protocol",
+            "type": "integer"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "document",
+          "protocol",
+          "instance_id",
+          "product",
+          "product_version",
+          "revision",
+          "capabilities"
+        ],
+        "title": "NodeManifest",
         "type": "object"
       },
       "QueueState": {
@@ -1496,6 +1574,106 @@
           "duration_ms"
         ],
         "title": "ResultSpeaker",
+        "type": "object"
+      },
+      "TranscriptionCapability": {
+        "properties": {
+          "accepts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Accepts",
+            "type": "array"
+          },
+          "binding": {
+            "const": "beebox.transcription.v1",
+            "title": "Binding",
+            "type": "string"
+          },
+          "data_use": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Data Use",
+            "type": "array"
+          },
+          "execution": {
+            "const": "job",
+            "title": "Execution",
+            "type": "string"
+          },
+          "id": {
+            "const": "speech.transcribe",
+            "title": "Id",
+            "type": "string"
+          },
+          "limits": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Limits",
+            "type": "object"
+          },
+          "link_readiness": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LinkReadiness"
+            },
+            "title": "Link Readiness",
+            "type": "object"
+          },
+          "major": {
+            "const": 1,
+            "title": "Major",
+            "type": "integer"
+          },
+          "platform_subtitles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Platform Subtitles",
+            "type": "array"
+          },
+          "platforms": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Platforms",
+            "type": "array"
+          },
+          "produces": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Produces",
+            "type": "array"
+          },
+          "ready": {
+            "description": "Files and direct media with default diarization",
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "ready_without_diarization": {
+            "description": "Files and direct media with diarization=false",
+            "title": "Ready Without Diarization",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "major",
+          "binding",
+          "accepts",
+          "platforms",
+          "platform_subtitles",
+          "link_readiness",
+          "produces",
+          "execution",
+          "limits",
+          "data_use",
+          "ready",
+          "ready_without_diarization"
+        ],
+        "title": "TranscriptionCapability",
         "type": "object"
       },
       "ValidationError": {
@@ -1910,6 +2088,28 @@
           }
         },
         "summary": "Cancel the in-flight Bilibili QR login",
+        "tags": [
+          "v1"
+        ]
+      }
+    },
+    "/v1/capabilities": {
+      "get": {
+        "description": "Describe this installation for authenticated callers.",
+        "operationId": "capabilities_v1_capabilities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeManifest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Capabilities",
         "tags": [
           "v1"
         ]
