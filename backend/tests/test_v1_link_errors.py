@@ -642,16 +642,21 @@ def test_every_link_error_code_is_in_the_public_catalog(
 # ---------------------------------------------------------------------------
 
 
-def test_bilibili_link_fails_when_no_login_is_stored(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("stored", ["absent", "unreadable"])
+def test_bilibili_link_fails_without_a_usable_login(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stored: str
 ) -> None:
+    from support import break_bilibili_login_path
+
     url = "https://www.bilibili.com/video/BV1NoLogin66"
     client, root = configure_client(
         tmp_path,
         monkeypatch,
         [fake_video("BV1NoLogin66", url=url)],
-        bilibili_login="absent",
+        bilibili_login="absent" if stored == "absent" else "valid",
     )
+    if stored == "unreadable":
+        break_bilibili_login_path(monkeypatch, tmp_path / "secrets", RuntimeError)
 
     created = create_url_job(client, url)
     assert created.status_code == 201, created.text

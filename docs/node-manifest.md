@@ -10,7 +10,8 @@
 
 ## 文件和媒体直链就绪
 
-- 默认请求启用说话人分离。默认模型不原生提供说话人标签时，`ready` 还要求探针发现 pyannote 且分离模型配置存在。只有分离条件不满足时，调用方仍可在 `ready_without_diarization=true` 时显式提交 `options.diarization=false`。
+- 默认请求启用说话人分离。默认模型不原生提供说话人标签时，`ready` 还要求探针发现 pyannote 且分离模型通过本地文件检查。只有分离条件不满足时，调用方仍可在 `ready_without_diarization=true` 时显式提交 `options.diarization=false`。
+- 分离模型按 [community-1 预置清单](../scripts/preseed-models.ps1) 检查 `config.yaml`、`segmentation/pytorch_model.bin`、`embedding/pytorch_model.bin` 和 `plda/plda.npz` 是否均为非空普通文件。探测不解析 YAML 或校验权重内容。自定义目录布局可能显示未就绪，实际加载流程不变。
 - 两种请求都检查默认模型、运行环境以及 ffprobe 和 ffmpeg。按通用媒体格式判断，单个 WAV 可能无需转换。本地 Qwen3-ASR 还需独立的强制对齐模型。检查复用启动探针，只核对本机文件，不加载权重或验证推理结果。
 - 所有就绪字段均为动态状态，不影响 `revision`。
 
@@ -31,6 +32,7 @@
 `platform_subtitles` 列出支持平台字幕的站点。`link_readiness` 按平台提供实时检查结果，它和 `ready` 都不计入静态版本。
 
 - `asr` 对应显式选择 `options.prefer=asr` 并保留默认分离。`asr_without_diarization` 对应同时设置 `options.diarization=false`。两者还需要下载工具和对应平台依赖。B 站未登录时，此选项允许匿名音轨，默认请求仍要求登录。
+- 无法检查 B 站登录路径时，健康接口仍返回 200 和 `bilibili_login=absent`，清单将 B 站的 `subtitles` 标为 `false`。默认任务返回 `VIDEO_LOGIN_REQUIRED`。
 - `subtitles` 表示可尝试请求平台字幕。支持人工和自动生成字幕。它无需语音模型，缺少指定语言时不能保证成功。默认流程找不到可用字幕时可能需要语音识别。
 - 仅检查本地条件。平台登录、下载工具和 YouTube 提供方配置都可能限制可用路径。清单查询不访问作品，不保证网络、登录或具体字幕轨道可用。
 

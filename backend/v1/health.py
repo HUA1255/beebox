@@ -238,10 +238,7 @@ def _link_readiness(model_ready: bool, plain_asr: bool) -> dict[str, LinkReadine
             available = available and _youtube_ready(youtube)
         subtitles = available and rule.capabilities.has_platform_subtitles
         if subtitles and rule.capabilities.requires_login:
-            try:
-                subtitles = not bilibili_login.login_unavailable()
-            except (OSError, RuntimeError, ValueError):
-                subtitles = False
+            subtitles = not bilibili_login.login_unavailable()
         result[rule.platform] = LinkReadiness(
             asr=available and model_ready,
             asr_without_diarization=available and plain_asr,

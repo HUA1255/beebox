@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import stat
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,6 +13,14 @@ from backend.services.model_paths import resolve_model_dir
 from backend.services.postprocess import join_text
 
 DIARIZATION_MODEL_NAME = "pyannote-community-1"
+# Match scripts/preseed-models.ps1. This layout check only informs readiness,
+# leaving the loader free to handle custom pipeline configurations.
+_COMMUNITY_FILES = (
+    "config.yaml",
+    "segmentation/pytorch_model.bin",
+    "embedding/pytorch_model.bin",
+    "plda/plda.npz",
+)
 
 # A clip too short or too quiet for pyannote to find a turn is still labelled:
 # one speaker is the truthful fallback when there is nobody to separate.
@@ -366,7 +375,12 @@ def is_diarization_ready(
         except Exception:
             return False
     try:
-        return _model_files_present(model_dir or diarization_model_dir())
+        root = model_dir or diarization_model_dir()
+        for name in _COMMUNITY_FILES:
+            info = (root / name).stat()
+            if not stat.S_ISREG(info.st_mode) or not info.st_size:
+                return False
+        return True
     except (OSError, RuntimeError, ValueError, TypeError, AttributeError):
         return False
 

@@ -202,6 +202,8 @@ def test_broken_provider_metadata_only_disables_youtube(client, monkeypatch):
 
 @pytest.fixture
 def local_qwen(client, tmp_path, monkeypatch):
+    from support import seed_diarization_model
+
     monkeypatch.delenv("BEEBOX_SPEECH_ENGINE")
     monkeypatch.delenv("BEEBOX_ALIGNER_MODEL_DIR", raising=False)
     for model in ("qwen3-asr-1.7b", "qwen3-forced-aligner-0.6b"):
@@ -211,8 +213,7 @@ def local_qwen(client, tmp_path, monkeypatch):
             (path / name).write_bytes(b"{}")
     speakers = tmp_path / "speakers"
     monkeypatch.setenv("BEEBOX_DIARIZATION_MODEL_DIR", str(speakers))
-    speakers.mkdir()
-    (speakers / "config.yaml").touch()
+    seed_diarization_model(speakers)
     return client
 
 
@@ -230,10 +231,21 @@ def test_missing_qwen_aligner_disables_recognition_only(local_qwen, tmp_path):
     assert first["revision"] == after["revision"]
 
 
-def test_missing_speaker_model_only_disables_default_requests(local_qwen, tmp_path):
+@pytest.mark.parametrize(("missing", "empty"), [
+    ("config.yaml", False),
+    ("config.yaml", True),
+    ("segmentation/pytorch_model.bin", False),
+    ("embedding/pytorch_model.bin", False),
+    ("plda/plda.npz", False),
+])
+def test_missing_speaker_model_only_disables_default_requests(local_qwen, tmp_path, missing, empty):
     first = local_qwen.get("/v1/capabilities").json()
     assert first["capabilities"][0]["ready"]
-    (tmp_path / "speakers/config.yaml").unlink()
+    path = tmp_path / "speakers" / missing
+    if empty:
+        path.write_bytes(b"")
+    else:
+        path.unlink()
     after = local_qwen.get("/v1/capabilities").json()
     cap = after["capabilities"][0]
     assert not cap["ready"]
@@ -278,23 +290,25 @@ def test_manifest_skips_storage_wide_usage_scans(local_qwen, monkeypatch, tmp_pa
     assert local_qwen.get("/v1/capabilities").json()["capabilities"][0]["ready"]
 
 
-def test_unreadable_login_only_disables_bilibili_subtitles(client, monkeypatch, tmp_path):
-    from support import seed_bilibili_login
+@pytest.mark.parametrize("error", [OSError, RuntimeError])
+def test_unreadable_login_only_disables_bilibili_subtitles(client, monkeypatch, tmp_path, error):
+    from support import break_bilibili_login_path, seed_bilibili_login
 
     seed_bilibili_login(tmp_path / "secrets")
     expected = client.get("/v1/capabilities").json()
     login = expected["capabilities"][0]["link_readiness"]["bilibili"]
     assert login["subtitles"]
     login["subtitles"] = False
-    original = Path.is_file
-
-    def unavailable(path):
-        if path.name == "bilibili-cookies.txt":
-            raise RuntimeError("cannot resolve login path")
-        return original(path)
-
-    monkeypatch.setattr(Path, "is_file", unavailable)
+    break_bilibili_login_path(monkeypatch, tmp_path / "secrets", error)
     assert client.get("/v1/capabilities").json() == expected
+    client.headers.clear()
+    response = client.get("/v1/health")
+    assert response.status_code == 200
+    health = response.json()
+    assert health["ready"]
+    assert health["bilibili_login"] == "absent"
+    assert health["version"] == expected["product_version"]
+    assert "cannot resolve login path" not in response.text
 
 
 def test_downloader_failure_only_disables_links(client, monkeypatch):
