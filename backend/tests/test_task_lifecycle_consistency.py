@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
 from backend.database import session as db_session
 from backend.database.models import TranscriptionChunk, TranscriptionTask
@@ -119,9 +118,9 @@ def test_reconcile_orphan_tasks_leaves_queued_rows_for_the_new_process(
 
 def test_active_task_endpoints_return_409(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _init_db(tmp_path, monkeypatch)
-    from backend.app import create_app
+    from support import admin_client
 
-    client = TestClient(create_app())
+    client = admin_client(monkeypatch)
     db = db_session.SessionLocal()
     try:
         _add_task(db, "active-3", "transcribing")
@@ -222,9 +221,9 @@ def test_cancel_requested_during_postprocessing_stays_cancelled(tmp_path: Path, 
     monkeypatch.setattr("backend.services.tasks.postprocess.process_segments", slow_postprocess)
     monkeypatch.setenv("BEEBOX_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("BEEBOX_INLINE_LOCAL_TRANSCRIPTION", "1")
-    from backend.app import create_app
+    from support import admin_client
 
-    client = TestClient(create_app())
+    client = admin_client(monkeypatch)
 
     uploaded = client.post(
         "/v1/files",

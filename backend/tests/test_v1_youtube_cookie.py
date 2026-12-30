@@ -59,7 +59,10 @@ def _client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, api_token: str |
 
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    return _client(tmp_path, monkeypatch)
+    token = "synthetic-operator"
+    caller = _client(tmp_path, monkeypatch, api_token=token)
+    caller.headers["Authorization"] = f"Bearer {token}"
+    return caller
 
 
 def test_provider_health_contract(client, monkeypatch):

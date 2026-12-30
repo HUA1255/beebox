@@ -148,7 +148,8 @@ function apiPost<T>(path: string, token: string | null = getToken()): Promise<T>
 }
 /** Validate a token without storing it; a 401 is reported to the caller. */
 export async function validateToken(token: string): Promise<void> {
-  await apiGet<JobListResponse>("/v1/jobs?limit=1", token);
+  // Read-only administrator check. A business token can also list jobs.
+  await apiGet<YouTubeCookieStatus>("/v1/admin/youtube-cookie", token);
 }
 
 export const getHealth = () => apiGet<HealthResponse>("/v1/health");

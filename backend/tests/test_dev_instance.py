@@ -15,6 +15,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from support import admin_client
+
 from backend import config
 from backend.app import create_app
 
@@ -94,7 +96,7 @@ def test_dev_instance_refuses_model_download_into_shared_storage(
 ) -> None:
     _dev_instance(monkeypatch, tmp_path)
 
-    response = TestClient(create_app()).post("/v1/models/whisper-base/download")
+    response = admin_client(monkeypatch).post("/v1/models/whisper-base/download")
 
     assert response.status_code == 409
     assert response.json()["error_code"] == "MODEL_STORAGE_READ_ONLY"
@@ -108,7 +110,7 @@ def test_dev_instance_refuses_model_deletion_from_shared_storage(
     shared_model.mkdir(parents=True)
     (shared_model / "config.json").write_text("{}", encoding="utf-8")
 
-    response = TestClient(create_app()).delete("/v1/models/whisper-base")
+    response = admin_client(monkeypatch).delete("/v1/models/whisper-base")
 
     assert response.status_code == 409
     assert response.json()["error_code"] == "MODEL_STORAGE_READ_ONLY"

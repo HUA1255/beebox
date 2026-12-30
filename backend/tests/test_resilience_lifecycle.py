@@ -35,10 +35,9 @@ def make_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("BEEBOX_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("BEEBOX_MODEL_STORAGE_ROOT", str(tmp_path))
     monkeypatch.setenv("BEEBOX_INLINE_LOCAL_TRANSCRIPTION", "1")
-    monkeypatch.delenv("BEEBOX_API_TOKEN", raising=False)
-    from backend.app import create_app
+    from support import admin_client
 
-    return TestClient(create_app())
+    return admin_client(monkeypatch)
 
 
 def stub_media(monkeypatch: pytest.MonkeyPatch, duration_ms: int) -> None:
@@ -605,9 +604,9 @@ def test_delete_task_removes_exports_and_artifacts(
     model_sentinel.parent.mkdir(parents=True)
     model_sentinel.write_text("keep", encoding="utf-8")
 
-    from backend.app import create_app
+    from support import admin_client
 
-    with TestClient(create_app()) as client:
+    with admin_client(monkeypatch) as client:
         deleted = client.delete(f"/v1/jobs/{first}")
 
         assert deleted.status_code == 204, deleted.text

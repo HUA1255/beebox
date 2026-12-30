@@ -38,7 +38,6 @@ def make_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("BEEBOX_MODEL_STORAGE_ROOT", str(tmp_path / "models-root"))
     monkeypatch.setenv("BEEBOX_INLINE_LOCAL_TRANSCRIPTION", "1")
     monkeypatch.setenv("BEEBOX_DELETE_DERIVED_ON_COMPLETE", "1")
-    monkeypatch.delenv("BEEBOX_API_TOKEN", raising=False)
     fake_speech_env(
         monkeypatch,
         segments=[{"start": 0.0, "end": 1.0, "text": "restart transcript"}],
@@ -46,9 +45,9 @@ def make_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
         duration=1.0,
         delay_seconds=JOB_DELAY_SECONDS,
     )
-    from backend.app import create_app
+    from support import admin_client
 
-    return TestClient(create_app())
+    return admin_client(monkeypatch)
 
 
 def simulate_restart() -> list[str]:

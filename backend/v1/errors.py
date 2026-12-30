@@ -28,7 +28,8 @@ STAGE_SERVER = "server"
 _HTTP_CODES: dict[str, tuple[int | None, str]] = {
     "INVALID_REQUEST": (422, "The request body, query or path parameters failed validation."),
     "AUTH_REQUIRED": (401, "The request is missing the Authorization: Bearer header."),
-    "AUTH_INVALID_TOKEN": (401, "The supplied Bearer token does not match BEEBOX_API_TOKEN."),
+    "AUTH_INVALID_TOKEN": (401, "The supplied Bearer token is invalid."),
+    "AUTH_ADMIN_REQUIRED": (403, "This operation requires an administrator token."),
     "AUTH_QUERY_TOKEN_REJECTED": (
         401,
         "Tokens are not accepted in the query string; send Authorization: Bearer instead.",
@@ -132,6 +133,12 @@ class ErrorResponse(BaseModel):
     stage: str = Field(description="Operation stage that produced the error")
 
 
+ADMIN_RESPONSES = {
+    401: {"model": ErrorResponse},
+    403: {"model": ErrorResponse, "description": "Administrator token required"},
+}
+
+
 class ErrorCodeEntry(BaseModel):
     code: str = Field(description="Uppercase, underscore-separated machine code")
     http_status: int | None = Field(
@@ -179,6 +186,7 @@ def list_error_codes() -> ErrorCatalogResponse:
 
 
 __all__ = [
+    "ADMIN_RESPONSES",
     "ApiError",
     "ERROR_CATALOG",
     "ErrorCodeEntry",

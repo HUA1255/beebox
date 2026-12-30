@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+import re
 import secrets
 import threading
 import time
@@ -48,19 +49,17 @@ def _purge_expired_locked(now: float) -> None:
         _tickets.pop(token, None)
 
 
+def _download_allowed(path: str, method: str) -> bool:
+    if method in DOWNLOAD_METHODS and re.fullmatch(r"/v1/files/[A-Za-z0-9_-]+/content", path):
+        return True
+    return method == "GET" and re.fullmatch(
+        r"/v1/jobs/[A-Za-z0-9_-]+/exports/(?:txt|md|srt)", path
+    ) is not None
+
+
 def _validated_scope(path: str, method: str) -> tuple[str, str]:
-    if (
-        not isinstance(path, str)
-        or not path.startswith("/")
-        or len(path) > MAX_PATH_LENGTH
-        or any(character in path for character in "?#")
-        or ".." in path
-    ):
-        raise ValueError("Resource ticket path is invalid")
-    if not path.startswith("/v1/"):
-        raise ValueError("Download tickets are limited to /v1 paths")
-    if method not in DOWNLOAD_METHODS:
-        raise ValueError("Download tickets are limited to GET or HEAD")
+    if not isinstance(path, str) or len(path) > MAX_PATH_LENGTH or not _download_allowed(path, method):
+        raise ValueError("Resource tickets only cover file content or a job export")
     return path, method
 
 
@@ -86,7 +85,7 @@ def issue_download_ticket(path: str, *, method: str = "GET") -> ResourceTicketGr
 
 def consume(ticket: str, path: str, method: str) -> bool:
     """Accept a v1 download ticket exactly once for its path and method."""
-    if not ticket:
+    if not ticket or not _download_allowed(path, method):
         return False
     now = time.monotonic()
     with _lock:

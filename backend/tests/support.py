@@ -123,3 +123,14 @@ def seed_bilibili_login(
         encoding="utf-8",
     )
     return path
+
+
+def admin_client(monkeypatch):
+    """Exercise the real administrator check with a synthetic Bearer token."""
+    from fastapi.testclient import TestClient
+
+    from backend.app import create_app
+
+    token = "synthetic-operator"
+    monkeypatch.setenv("BEEBOX_API_TOKEN", token)
+    return TestClient(create_app(), headers={"Authorization": f"Bearer {token}"})

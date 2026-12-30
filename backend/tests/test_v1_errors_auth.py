@@ -662,3 +662,128 @@ def test_loopback_binds_do_not_require_a_token(monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setenv("BEEBOX_API_TOKEN", "configured")
     config.validate_bind_security("0.0.0.0")
+
+
+def test_restricted_token_can_submit_and_export_but_not_delete(client, monkeypatch):
+    monkeypatch.setenv("BEEBOX_BUSINESS_TOKEN", "synthetic-worker")
+    worker = TestClient(client.app, headers={"Authorization": "Bearer synthetic-worker"})
+    job_id = create_job(worker, upload(worker)["id"])["id"]
+    assert wait_for(worker, job_id)["status"] == "succeeded"
+    assert worker.get(f"/v1/jobs/{job_id}/exports/md").status_code == 200
+    assert_unified_error(
+        worker.delete(f"/v1/jobs/{job_id}"), status=403, code="AUTH_ADMIN_REQUIRED", stage="auth"
+    )
+    assert worker.get(f"/v1/jobs/{job_id}/result").status_code == 200
+    assert client.delete(f"/v1/jobs/{job_id}").status_code == 204
+
+
+def test_ticket_is_only_for_file_content_or_an_export(client, monkeypatch):
+    monkeypatch.setenv("BEEBOX_BUSINESS_TOKEN", "synthetic-worker")
+    worker = TestClient(client.app, headers={"Authorization": "Bearer synthetic-worker"})
+    for path in (
+        "/v1/admin/youtube-cookie", "/v1/bilibili/login", "/v1/models",
+        "/v1/queue", "/v1/errors", "/v1/capabilities", "/v1/files",
+        "/v1/jobs/example/result", "/v1/jobs/example/events", "/v1/jobs/example/exports/pdf",
+    ):
+        for caller in (client, worker):
+            assert_unified_error(
+                caller.post("/v1/resource-tickets", json={"path": path}),
+                status=400, code="RESOURCE_TICKET_PATH_INVALID", stage="auth",
+            )
+    job_id = create_job(worker, upload(worker)["id"])["id"]
+    assert wait_for(worker, job_id)["status"] == "succeeded"
+    path = f"/v1/jobs/{job_id}/exports/srt"
+    grant = _issue_ticket(worker, path)
+    params = {"resource_ticket": grant["ticket"]}
+    bare = TestClient(client.app)
+    assert bare.get("/v1/bilibili/login", params=params).status_code == 401
+    assert bare.get(path, params=params).status_code == 200
+    assert bare.get(path, params=params).status_code == 401
+
+
+def test_credentials_must_be_distinct_after_trimming(client, monkeypatch):
+    from backend.app import create_app
+
+    monkeypatch.setenv("BEEBOX_BUSINESS_TOKEN", f" {TOKEN} ")
+    with pytest.raises(RuntimeError, match="BEEBOX_BUSINESS_TOKEN") as error:
+        create_app()
+    assert TOKEN not in str(error.value)
+
+
+ADMIN_ROUTES = (
+    ("GET", "/v1/admin/youtube-cookie"),
+    ("POST", "/v1/admin/youtube-cookie"),
+    ("GET", "/v1/bilibili/login"),
+    ("POST", "/v1/bilibili/login"),
+    ("POST", "/v1/bilibili/login/cancel"),
+    ("GET", "/v1/models"),
+    ("GET", "/v1/models/{model_id}"),
+    ("POST", "/v1/models/{model_id}/download"),
+    ("POST", "/v1/models/{model_id}/download/retry"),
+    ("POST", "/v1/models/{model_id}/download/cancel"),
+    ("POST", "/v1/models/{model_id}/unload"),
+    ("DELETE", "/v1/models/{model_id}"),
+    ("POST", "/v1/queue/pause"),
+    ("POST", "/v1/queue/resume"),
+    ("DELETE", "/v1/files/{file_id}"),
+    ("DELETE", "/v1/jobs/{job_id}"),
+    ("POST", "/v1/jobs/{job_id}/cancel"),
+)
+
+
+@pytest.mark.parametrize("method,template", ADMIN_ROUTES)
+def test_admin_routes_are_protected_even_on_loopback(client, monkeypatch, method, template):
+    monkeypatch.setenv("BEEBOX_BUSINESS_TOKEN", "synthetic-worker")
+    bare = TestClient(client.app, client=("127.0.0.1", 12345))
+    path = template.format(model_id="example", job_id="example", file_id="example")
+    headers = {"Authorization": "Bearer synthetic-worker", "X-Forwarded-For": "127.0.0.1"}
+    assert_unified_error(
+        bare.request(method, path, headers=headers),
+        status=403, code="AUTH_ADMIN_REQUIRED", stage="auth",
+    )
+    monkeypatch.delenv("BEEBOX_API_TOKEN")
+    assert bare.request(method, path, headers=headers).status_code == 403
+    monkeypatch.delenv("BEEBOX_BUSINESS_TOKEN")
+    assert bare.get("/v1/errors").status_code == 200
+    assert_unified_error(
+        bare.request(method, path), status=401, code="AUTH_REQUIRED", stage="auth"
+    )
+    operation = client.app.openapi()["paths"][template][method.lower()]
+    assert "403" in operation["responses"]
+
+
+def test_business_credentials_stay_out_of_query_and_responses(client, monkeypatch, caplog):
+    monkeypatch.setenv("BEEBOX_BUSINESS_TOKEN", "synthetic-worker")
+    headers = {"Authorization": "Bearer synthetic-worker"}
+    caplog.set_level("INFO")
+    for path in ("/v1/errors", "/v1/admin/youtube-cookie"):
+        response = client.get(path, headers=headers)
+        assert "synthetic-worker" not in response.text
+    assert "synthetic-worker" not in caplog.text
+    for path in ("/v1/health", "/v1/jobs"):
+        assert_unified_error(
+            client.get(path, params={"business_token": "synthetic-worker"}),
+            status=401, code="AUTH_QUERY_TOKEN_REJECTED", stage="auth",
+        )
+
+
+def test_mixed_authorizations_cannot_select_the_administrator(client, monkeypatch):
+    monkeypatch.setenv("BEEBOX_BUSINESS_TOKEN", "synthetic-worker")
+    bare = TestClient(client.app)
+    pair = [("Authorization", f"Bearer {TOKEN}"), ("Authorization", "Bearer synthetic-worker")]
+    for headers in (pair, list(reversed(pair))):
+        for path in ("/v1/admin/youtube-cookie", "/v1/files"):
+            assert_unified_error(
+                bare.get(path, headers=headers),
+                status=401, code="AUTH_INVALID_TOKEN", stage="auth",
+            )
+
+
+@pytest.mark.parametrize("key", ["BEEBOX_API_TOKEN", "BEEBOX_BUSINESS_TOKEN"])
+def test_explicit_empty_token_never_enables_tokenless_business(client, monkeypatch, key):
+    from backend.app import create_app
+
+    monkeypatch.delenv("BEEBOX_API_TOKEN")
+    monkeypatch.setenv(key, "  ")
+    with pytest.raises(RuntimeError, match=key):
+        create_app()

@@ -32,7 +32,7 @@ from backend.services.task_options import (
     build_task_options,
     read_task_options,
 )
-from backend.v1.errors import ApiError, ErrorResponse
+from backend.v1.errors import ADMIN_RESPONSES, ApiError, ErrorResponse
 from backend.v1.schemas import (
     JobCreateRequest,
     JobListResponse,
@@ -157,7 +157,7 @@ _ACTIVE_STATUSES = frozenset({"queued", "running"})
 @router.post(
     "/{job_id}/cancel",
     response_model=JobResponse,
-    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+    responses={**ADMIN_RESPONSES, 404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
 )
 def cancel_job(job_id: str, db: Session = Depends(get_db)) -> JobResponse:
     """Cancel a queued job immediately or stop a running one cooperatively."""
@@ -243,7 +243,7 @@ def _job_file_id(row: TranscriptionTask) -> str | None:
 @router.delete(
     "/{job_id}",
     status_code=204,
-    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+    responses={**ADMIN_RESPONSES, 404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
 )
 def delete_job(job_id: str, db: Session = Depends(get_db)) -> Response:
     """Delete a terminal job, its result and its now-unreferenced source."""

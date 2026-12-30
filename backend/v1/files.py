@@ -22,7 +22,7 @@ from backend import config
 from backend.database import get_db
 from backend.database.models import TranscriptionTask, V1File
 from backend.services.tasks import ACTIVE_TASK_STATUSES
-from backend.v1.errors import ApiError, ErrorResponse
+from backend.v1.errors import ADMIN_RESPONSES, ApiError, ErrorResponse
 from backend.v1.schemas import FileListResponse, FileMetadata
 from backend.services.uploads import UploadLimitExceeded, max_upload_bytes
 
@@ -175,7 +175,7 @@ def download_file_head(file_id: str, db: Session = Depends(get_db)) -> FileRespo
     return _download(file_id, db)
 
 
-@router.delete("/{file_id}", status_code=204, responses={404: {"model": ErrorResponse}})
+@router.delete("/{file_id}", status_code=204, responses={**ADMIN_RESPONSES, 404: {"model": ErrorResponse}})
 def delete_file(file_id: str, db: Session = Depends(get_db)) -> Response:
     row = _file_row(db, file_id)
     if _file_has_active_job(db, file_id):

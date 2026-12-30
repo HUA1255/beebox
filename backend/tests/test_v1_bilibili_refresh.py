@@ -84,10 +84,9 @@ def build_client(
         json.dumps(fake_refresh if fake_refresh is not None else {"outcome": "valid"}),
     )
     monkeypatch.setenv("BEEBOX_GIT_COMMIT", "0123456789abcdef0123456789abcdef01234567")
-    monkeypatch.delenv("BEEBOX_API_TOKEN", raising=False)
-    from backend.app import create_app
+    from support import admin_client
 
-    return TestClient(create_app())
+    return admin_client(monkeypatch)
 
 
 def test_checks_once_a_day_with_an_injected_clock(

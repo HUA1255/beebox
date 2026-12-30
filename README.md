@@ -226,7 +226,7 @@ Invoke-RestMethod -Headers $h http://127.0.0.1:17494/v1/models/qwen3-asr-1.7b   
 - **B 站登录**：双击 `deploy/windows/bilibili-login.cmd`，或进入控制台的“平台凭证”页。按提示登录控制台，用哔哩哔哩 App 扫码并确认，保持页面打开直到登录成功。已有 TV 登录需重新扫码一次才能切换到 Web。
 - **YouTube 免登录**：按 [deploy/windows/README.md](deploy/windows/README.md#youtube-免登录与年龄限制-cookie) 检出与插件同版本的 bgutil provider。遇到人机验证，先看控制台“平台凭证”页或 `/v1/health` 的 `youtube_provider`。默认的脚本模式下，可以查本机是否有 Deno 和脚本入口、脚本和插件的版本是否匹配。这个检查不会向 YouTube 发请求。
 - **YouTube 年龄限制视频**：在“平台凭证”页选择、拖入或粘贴自己账号的 Netscape 格式 `cookies.txt`，点“上传并替换”后重试任务。页面显示的是有期限的 cookie 中最早的到期日期，不能据此判断整个登录何时失效。
-- **局域网访问**：默认监听 `0.0.0.0:17494`，其他机器调用时带上同一个 Bearer token；不要对公网开放。
+- **局域网访问**：默认监听 `0.0.0.0:17494`，普通调用方使用单独的业务令牌；不要对公网开放。
 
 **9. 升级与回滚（由维护者执行）**
 
@@ -409,7 +409,7 @@ openapi.json           接口契约快照
 
 - **平台**：目前只支持 Windows 11 + NVIDIA GPU 作为生产环境。macOS / Linux 可以用于开发和部分模型验证。
 - **队列**：单卡、单队列、并发为 1，没有优先级，长任务会挡住后面的 GPU 任务；有平台字幕的视频任务不受影响。
-- **用户**：单 token，没有多用户、权限分级和配额，不适合对公网开放。
+- **用户**：管理员与业务令牌分开，仍为单用户，任务数据共享且无配额，不适合对公网开放。
 - **说话人分离**：短插话和主持人容易被拆成多个标签，说话人切换点可能切断一句话，重叠语音的归属不一定准确。很短的片段分不出说话人时，整段按一个说话人输出，阶段日志里会标出 `single_speaker_fallback`。
 - **时间戳**：直接用平台字幕时沿用字幕的时间轴，不做字符级对齐和说话人分离。原生不输出时间戳的模型（如 Fun-ASR-Nano、Cohere Transcribe）暂时只有句段级时间轴。
 - **实时**：不支持流式或实时转写，只处理文件和链接。
@@ -448,7 +448,8 @@ openapi.json           接口契约快照
 | 变量 | 说明 |
 | --- | --- |
 | `BEEBOX_DATA_DIR` | 数据目录：数据库、上传、派生音频、导出与缓存 |
-| `BEEBOX_API_TOKEN` | Bearer token；监听非回环地址时必填，配置后除健康检查外的 `/v1` 接口都需要鉴权 |
+| `BEEBOX_API_TOKEN` | 管理员令牌，监听非回环地址时必填。已有令牌保留全部权限 |
+| `BEEBOX_BUSINESS_TOKEN` | 可选的独立业务令牌。权限范围与迁移见[接口权限](docs/access-control.md) |
 | `BEEBOX_MODEL_STORAGE_ROOT` | 模型与框架缓存的存储根 |
 | `BEEBOX_RETENTION_DAYS` | 结果保留天数，默认 30 |
 | `BEEBOX_DOWNLOAD_PROXY` | 视频元数据、字幕、音轨和媒体直链下载使用的 HTTP(S) 代理，X 的 `t.co` 短链也经它展开；不配置则直连，代理地址不写入结果或日志 |

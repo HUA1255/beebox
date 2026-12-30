@@ -5,8 +5,7 @@ videos. Uploading replaces the stored file; the contents are never returned,
 never logged and never written to the database. Reading the status only
 reports whether a jar is present plus its size and cookie count.
 
-Every route inherits the ``/v1`` Bearer-token authentication (ADR-0011), so
-the same token that operates the queue and models also guards this endpoint.
+All operations require the administrator Bearer token (ADR-0016).
 """
 
 from __future__ import annotations
@@ -14,13 +13,13 @@ from __future__ import annotations
 from fastapi import APIRouter, File, UploadFile
 
 from backend.services import youtube_cookies
-from backend.v1.errors import ApiError, ErrorResponse
+from backend.v1.errors import ADMIN_RESPONSES, ApiError, ErrorResponse
 from backend.v1.schemas import YouTubeCookieStatus
 
 router = APIRouter(
     prefix="/v1/admin",
     tags=["v1"],
-    responses={401: {"model": ErrorResponse}},
+    responses=ADMIN_RESPONSES,
 )
 
 STAGE = "admin"
