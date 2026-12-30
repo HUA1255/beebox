@@ -201,6 +201,9 @@ catch {
 Write-Ok "Dev health: $($health | ConvertTo-Json -Compress -Depth 6)"
 
 $devToken = Get-BeeBoxDevToken -SettingsPath $layout.SettingsPath
+$productionToken = Resolve-ProductionToken
+$environment = New-BeeBoxRealTestEnvironment -Layout $layout -MediaDir $resolvedMedia -DevToken $devToken `
+    -ProdSettingsPath $ProdSettingsPath -ProdToken $productionToken
 try {
     $devQueue = Invoke-BeeBoxQueueRequest -BaseUrl $DevBaseUrl -Token $devToken -Action 'status'
 }
@@ -209,13 +212,10 @@ catch {
 }
 Write-Ok "Dev queue reachable (paused=$($devQueue.paused), length=$($devQueue.length)); the production queue is untouched so far."
 
-$productionToken = Resolve-ProductionToken
-
 Write-Step 'Checking the production queue API'
 $initialQueue = Invoke-BeeBoxQueueRequest -BaseUrl $ProdBaseUrl -Token $productionToken -Action 'status'
 Write-Ok "Production queue: paused=$($initialQueue.paused), running=$($initialQueue.current_job_id), queued=$($initialQueue.length)."
 
-$environment = New-BeeBoxRealTestEnvironment -Layout $layout -MediaDir $resolvedMedia -DevToken $devToken
 Write-Info "Real tests: $TestPath"
 Write-Info "Dev data:   $($layout.DataDir)"
 Write-Info "Media:      $resolvedMedia"

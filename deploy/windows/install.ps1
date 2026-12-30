@@ -403,7 +403,7 @@ function Wait-BeeBoxHealth {
 }
 
 function Show-FailureContext {
-    param([string]$Name, [string]$LogDirectory)
+    param([string]$Name, [string]$LogDirectory, [System.Collections.IDictionary]$Settings)
     & sc.exe query $Name
     if (Test-Path -LiteralPath $LogDirectory -PathType Container) {
         Get-ChildItem -LiteralPath $LogDirectory -File -ErrorAction SilentlyContinue |
@@ -412,7 +412,7 @@ function Show-FailureContext {
             ForEach-Object {
                 Write-Warn "Log file: $($_.FullName)"
                 Get-Content -LiteralPath $_.FullName -Tail 20 -ErrorAction SilentlyContinue |
-                    ForEach-Object { Write-Info "  $_" }
+                    ForEach-Object { Write-Info "  $(Protect-BeeBoxDiagnostic $_ $Settings)" }
             }
     }
 }
@@ -674,11 +674,11 @@ else {
         $health = Wait-BeeBoxHealth -Url $healthUrl -Token $settings['BEEBOX_API_TOKEN'] -TimeoutSeconds $HealthTimeoutSeconds
     }
     catch {
-        Write-Warn $_.Exception.Message
-        Show-FailureContext -Name $ServiceName -LogDirectory $LogDirectory
-        throw
+        $message = Protect-BeeBoxDiagnostic $_.Exception.Message $settings
+        Show-FailureContext -Name $ServiceName -LogDirectory $LogDirectory -Settings $settings
+        throw $message
     }
-    Write-Ok "Health check passed: $($health | ConvertTo-Json -Compress -Depth 5)"
+    Write-Ok "Health check passed: $(Protect-BeeBoxDiagnostic ($health | ConvertTo-Json -Compress -Depth 5) $settings)"
 }
 
 Write-Step 'Installation summary'

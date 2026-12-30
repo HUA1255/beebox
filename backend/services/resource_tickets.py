@@ -18,6 +18,8 @@ import secrets
 import threading
 import time
 
+from backend.services.exports import normalize_export_format
+
 DOWNLOAD_TICKET_TTL_SECONDS = 60
 DOWNLOAD_METHODS = ("GET", "HEAD")
 MAX_TICKETS = 256
@@ -52,9 +54,11 @@ def _purge_expired_locked(now: float) -> None:
 def _download_allowed(path: str, method: str) -> bool:
     if method in DOWNLOAD_METHODS and re.fullmatch(r"/v1/files/[A-Za-z0-9_-]+/content", path):
         return True
-    return method == "GET" and re.fullmatch(
-        r"/v1/jobs/[A-Za-z0-9_-]+/exports/(?:txt|md|srt)", path
-    ) is not None
+    if method != "GET":
+        return False
+    export = re.fullmatch(r"/v1/jobs/[A-Za-z0-9_-]+/exports/([A-Za-z]+)", path)
+    # Validate the format only. The ticket stays bound to the original path.
+    return export is not None and normalize_export_format(export.group(1)) is not None
 
 
 def _validated_scope(path: str, method: str) -> tuple[str, str]:

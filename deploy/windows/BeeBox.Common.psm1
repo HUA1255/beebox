@@ -24,6 +24,20 @@ function Write-Info {
     Write-Host "    $Message"
 }
 
+function Protect-BeeBoxDiagnostic {
+    param([string]$Text, [System.Collections.IDictionary]$Settings)
+
+    # Suppress the whole line, including unknown or rotated credentials.
+    if ($Text -match 'BEEBOX_(API|BUSINESS)_TOKEN|Bearer\s+\S+|(?:api_token|business_token|resource_ticket)=') {
+        return '[redacted]'
+    }
+    foreach ($key in @('BEEBOX_API_TOKEN', 'BEEBOX_BUSINESS_TOKEN')) {
+        $value = ([string]$Settings[$key]).Trim()
+        if ($value -and $Text.Contains($value)) { return '[redacted]' }
+    }
+    return $Text
+}
+
 function Write-DryRun {
     param([string]$Message)
     Write-Host "    [dry-run] $Message" -ForegroundColor DarkGray
@@ -238,26 +252,28 @@ function Invoke-NativeCommand {
     )
 
     $previous = @{}
-    foreach ($key in $Environment.Keys) {
-        $previous[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
-        [Environment]::SetEnvironmentVariable($key, [string]$Environment[$key], 'Process')
-    }
     $pushed = $false
     $stderrFile = [System.IO.Path]::GetTempFileName()
     $previousEap = $ErrorActionPreference
     try {
+        foreach ($key in $Environment.Keys) {
+            $previous[$key] = [Environment]::GetEnvironmentVariable($key, 'Process')
+            [Environment]::SetEnvironmentVariable($key, [string]$Environment[$key], 'Process')
+        }
         if ($WorkingDirectory) {
             Push-Location -LiteralPath $WorkingDirectory
             $pushed = $true
         }
         $ErrorActionPreference = 'Continue'
-        & $FilePath @Arguments 2> $stderrFile
+        & $FilePath @Arguments 2> $stderrFile |
+            ForEach-Object { Protect-BeeBoxDiagnostic $_ $Environment }
         $exitCode = $LASTEXITCODE
         if ($null -eq $exitCode) {
             $exitCode = 0
         }
         $stderr = (@(Get-Content -LiteralPath $stderrFile -ErrorAction SilentlyContinue) -join [Environment]::NewLine).Trim()
         if ($stderr) {
+            $stderr = Protect-BeeBoxDiagnostic $stderr $Environment
             Write-Host $stderr
         }
         if ($exitCode -ne 0) {
@@ -270,7 +286,7 @@ function Invoke-NativeCommand {
             Pop-Location
         }
         Remove-Item -LiteralPath $stderrFile -Force -ErrorAction SilentlyContinue
-        foreach ($key in $Environment.Keys) {
+        foreach ($key in $previous.Keys) {
             [Environment]::SetEnvironmentVariable($key, $previous[$key], 'Process')
         }
     }

@@ -664,9 +664,13 @@ def test_loopback_binds_do_not_require_a_token(monkeypatch: pytest.MonkeyPatch) 
     config.validate_bind_security("0.0.0.0")
 
 
-def test_restricted_token_can_submit_and_export_but_not_delete(client, monkeypatch):
+@pytest.fixture
+def worker(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setenv("BEEBOX_BUSINESS_TOKEN", "synthetic-worker")
-    worker = TestClient(client.app, headers={"Authorization": "Bearer synthetic-worker"})
+    return TestClient(client.app, headers={"Authorization": "Bearer synthetic-worker"})
+
+
+def test_restricted_token_can_submit_and_export_but_not_delete(client, worker):
     job_id = create_job(worker, upload(worker)["id"])["id"]
     assert wait_for(worker, job_id)["status"] == "succeeded"
     assert worker.get(f"/v1/jobs/{job_id}/exports/md").status_code == 200
@@ -677,12 +681,11 @@ def test_restricted_token_can_submit_and_export_but_not_delete(client, monkeypat
     assert client.delete(f"/v1/jobs/{job_id}").status_code == 204
 
 
-def test_ticket_is_only_for_file_content_or_an_export(client, monkeypatch):
-    monkeypatch.setenv("BEEBOX_BUSINESS_TOKEN", "synthetic-worker")
-    worker = TestClient(client.app, headers={"Authorization": "Bearer synthetic-worker"})
+def test_ticket_is_only_for_file_content_or_an_export(client, worker):
     for path in (
         "/v1/admin/youtube-cookie", "/v1/bilibili/login", "/v1/models",
         "/v1/queue", "/v1/errors", "/v1/capabilities", "/v1/files",
+        "/v1/jobs/example/exports/md/extra", "/v1/jobs/example/exports/md?query",
         "/v1/jobs/example/result", "/v1/jobs/example/events", "/v1/jobs/example/exports/pdf",
     ):
         for caller in (client, worker):
@@ -699,6 +702,25 @@ def test_ticket_is_only_for_file_content_or_an_export(client, monkeypatch):
     assert bare.get("/v1/bilibili/login", params=params).status_code == 401
     assert bare.get(path, params=params).status_code == 200
     assert bare.get(path, params=params).status_code == 401
+
+
+def test_export_ticket_accepts_aliases_but_only_on_the_issued_path(worker):
+    job_id = create_job(worker, upload(worker)["id"])["id"]
+    assert wait_for(worker, job_id)["status"] == "succeeded"
+    bare = TestClient(worker.app)
+    exports = f"/v1/jobs/{job_id}/exports"
+    for fmt in ("markdown", "MarkDown", "MD", "TXT", "SrT"):
+        path = f"{exports}/{fmt}"
+        assert worker.post(
+            "/v1/resource-tickets", json={"path": path, "method": "HEAD"}
+        ).status_code == 400
+        grant = _issue_ticket(worker, path)
+        assert grant["path"] == path
+        params = {"resource_ticket": grant["ticket"]}
+        canonical = "md" if fmt.lower() == "markdown" else fmt.lower()
+        assert bare.get(f"{exports}/{canonical}", params=params).status_code == 401
+        assert bare.get(path, params=params).status_code == 200
+        assert bare.get(path, params=params).status_code == 401
 
 
 def test_credentials_must_be_distinct_after_trimming(client, monkeypatch):

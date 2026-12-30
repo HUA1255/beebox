@@ -62,11 +62,83 @@ function Assert-HelperThrows {
 }
 
 # ---------------------------------------------------------------------------
-# Path guards
+# Credential isolation
 # ---------------------------------------------------------------------------
-Write-Step 'Path guards'
+Write-Step 'Credential isolation'
+$prodFile = Join-Path $WorkDirectory 'prod.fixture'
+$devFile = Join-Path $WorkDirectory 'dev.fixture'
+$roles = @('BEEBOX_API_TOKEN', 'BEEBOX_BUSINESS_TOKEN')
+foreach ($from in $roles) {
+    foreach ($to in $roles) {
+        $shared = New-BeeBoxToken
+        $p = [ordered]@{ BEEBOX_API_TOKEN = New-BeeBoxToken }
+        $d = [ordered]@{ BEEBOX_API_TOKEN = New-BeeBoxToken }
+        $p[$from] = $shared
+        $d[$to] = '" ' + $shared + ' "'
+        Write-BeeBoxEnvFile $prodFile $p
+        Write-BeeBoxEnvFile $devFile $d
+        $errorText = ''
+        try { Assert-BeeBoxDevTokenDistinct $devFile $prodFile }
+        catch { $errorText = $_.Exception.Message }
+        Assert-True ($errorText -match 'production' -and !$errorText.Contains($shared)) "Rejected production $from as dev $to without logging it."
+    }
+}
+
 $prod = Join-Path $WorkDirectory 'BeeBox'
 $dev = Join-Path $WorkDirectory 'BeeBoxDev'
+$layout = Get-BeeBoxDevLayout -DevRoot $dev -ProdRoot $prod -Checkout $WorkDirectory
+$layout.SettingsPath = $devFile
+$layout.ProdSettingsPath = $prodFile
+Assert-HelperThrows { Invoke-BeeBoxDevVerifyIsolation $layout -SkipModelProbe } 'VerifyIsolation rejects shared credentials.'
+
+$values = (Get-BeeBoxDevSettings $layout).Values
+$values.Remove('BEEBOX_BUSINESS_TOKEN')
+Write-BeeBoxEnvFile $devFile $values
+$parent = New-BeeBoxToken
+$before = $env:BEEBOX_BUSINESS_TOKEN
+try {
+    $env:BEEBOX_BUSINESS_TOKEN = $parent
+    $child = New-BeeBoxRealTestEnvironment $layout $WorkDirectory
+    $argsProbe = @('/d','/c','if defined BEEBOX_BUSINESS_TOKEN (echo inherited) else (echo cleared)')
+    $result = Invoke-NativeCommand $env:ComSpec $argsProbe -Environment $child
+    Assert-True ($result -eq 'cleared') 'Test child clears inherited business token.'
+    Assert-True ($env:BEEBOX_BUSINESS_TOKEN -ceq $parent) 'Restored shell after test child.'
+    $values['BEEBOX_BUSINESS_TOKEN'] = New-BeeBoxToken
+    Write-BeeBoxEnvFile $devFile $values
+    $child = New-BeeBoxRealTestEnvironment $layout $WorkDirectory
+    Assert-True ($child.BEEBOX_BUSINESS_TOKEN -ceq $values.BEEBOX_BUSINESS_TOKEN) 'Explicit dev business token reaches test child.'
+    $probe = @('/d','/c','echo %BEEBOX_BUSINESS_TOKEN% & echo %BEEBOX_API_TOKEN% 1>&2')
+    $diagnostics = (Invoke-NativeCommand $env:ComSpec $probe -Environment $child 6>&1 | Out-String)
+    foreach ($role in $roles) {
+        Assert-True (!$diagnostics.Contains($values[$role])) "Masks $role in test child output."
+    }
+    Assert-HelperThrows {
+        Invoke-NativeCommand $env:ComSpec @('/d','/c','exit 1') -Environment $child
+    } 'Child error propagates.'
+    Assert-True ($env:BEEBOX_BUSINESS_TOKEN -ceq $parent) 'Restored shell after child failed.'
+}
+finally {
+    $env:BEEBOX_BUSINESS_TOKEN = $before
+}
+
+$production = [ordered]@{ BEEBOX_API_TOKEN = $values.BEEBOX_BUSINESS_TOKEN }
+Write-BeeBoxEnvFile $prodFile $production
+Assert-HelperThrows {
+    New-BeeBoxRealTestEnvironment $layout $WorkDirectory
+} 'Test child rejects a production credential.'
+$production.BEEBOX_API_TOKEN = New-BeeBoxToken
+Write-BeeBoxEnvFile $prodFile $production
+Invoke-BeeBoxDevVerifyIsolation $layout -SkipModelProbe
+
+$layout.ServerOutLog = Join-Path $WorkDirectory 'diagnostics.fixture'
+Set-Content $layout.ServerOutLog -Value @('safe line', $values.BEEBOX_API_TOKEN, $values.BEEBOX_BUSINESS_TOKEN)
+$output = (Show-BeeBoxDevLogTail $layout 6>&1 | Out-String)
+Assert-True ($output.Contains('safe line')) 'Keeps useful diagnostics.'
+foreach ($role in $roles) {
+    Assert-True (!$output.Contains($values[$role])) "Masks $role in diagnostics."
+}
+
+Write-Step 'Path guards'
 $valid = @{
     DevRoot        = $dev
     ProdRoot       = $prod

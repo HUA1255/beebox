@@ -418,7 +418,8 @@ function Resume-GpuQueue {
 function Show-BeeBoxFailureContext {
     param(
         [Parameter(Mandatory = $true)][string]$Name,
-        [Parameter(Mandatory = $true)][string]$LogDirectory
+        [Parameter(Mandatory = $true)][string]$LogDirectory,
+        [System.Collections.IDictionary]$Settings
     )
     & sc.exe query $Name
     if (-not (Test-Path -LiteralPath $LogDirectory -PathType Container)) {
@@ -430,7 +431,7 @@ function Show-BeeBoxFailureContext {
         ForEach-Object {
             Write-Warn "Log file: $($_.FullName)"
             Get-Content -LiteralPath $_.FullName -Tail 20 -ErrorAction SilentlyContinue |
-                ForEach-Object { Write-Info "  $_" }
+                ForEach-Object { Write-Info "  $(Protect-BeeBoxDiagnostic $_ $Settings)" }
         }
 }
 
@@ -863,8 +864,7 @@ try {
                 -TimeoutSeconds $HealthTimeoutSeconds
         }
         catch {
-            Write-Warn $_.Exception.Message
-            Show-BeeBoxFailureContext -Name $ServiceName -LogDirectory $LogDirectory
+            Show-BeeBoxFailureContext -Name $ServiceName -LogDirectory $LogDirectory -Settings $settingsValues
             throw
         }
         $healthSummary = "online=$($health.online), ready=$($health.ready), version=$($health.version), commit=$($health.commit)"
@@ -888,7 +888,7 @@ try {
 catch {
     $failure = $_
     Write-Step 'Deployment failed'
-    Write-Warn $_.Exception.Message
+    Write-Warn (Protect-BeeBoxDiagnostic $_.Exception.Message $settingsValues)
     if ($filesChanged) {
         if ($previousTag) {
             Write-Info "Rollback: rerun this script with -Tag $previousTag (previous HEAD was $previousLabel)."
@@ -926,7 +926,7 @@ finally {
         $succeeded = ($null -eq $failure)
         $errorMessage = ''
         if (-not $succeeded) {
-            $errorMessage = $failure.Exception.Message
+            $errorMessage = Protect-BeeBoxDiagnostic $failure.Exception.Message $settingsValues
         }
         $body = New-DeploymentComment -TagName $Tag -Commit $targetCommit -Version $targetVersion `
             -Previous $previousLabel -StartedAt $startedAt -FinishedAt $finishedAt `
@@ -945,7 +945,7 @@ finally {
 }
 
 if ($null -ne $failure) {
-    throw $failure
+    throw (Protect-BeeBoxDiagnostic $failure.Exception.Message $settingsValues)
 }
 
 if ($IsDryRun) {
