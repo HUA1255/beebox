@@ -1,0 +1,21 @@
+{
+  "document": "node.manifest",
+  "protocol": 1,
+  "instance_id": "voice-a",
+  "product": "beebox",
+  "product_version": "1.0.5",
+  "revision": 7,
+  "capabilities": [
+    {
+      "id": "speech.transcribe",
+      "major": 1,
+      "binding": "beebox.transcription.v1",
+      "accepts": ["audio.file", "media.direct"],
+      "produces": ["transcript.md", "subtitles.srt"],
+      "execution": "job",
+      "limits": {"max_parallel": 1},
+      "data_use": ["node_local"],
+      "ready": true
+    }
+  ]
+}
