@@ -41,6 +41,8 @@ def test_trusted_network_checks_actual_peer_for_all_business_credentials(peer, m
     ("auto", None), ("token", "192.0.2.9"), ("local", "192.0.2.9"),
     *(("trusted-network", ip) for ip in (
         None, "", "*", "localhost", "192.0.2.0/24", "0.0.0.0", "::", "ff02::1",
+        "0:0:0:0:0:0:0:0", "0::0", "0:0:0:0:0:0:0:1", "127.0.0.2", "127.1",
+        "192.0.2.07", "2001:db8::192.0.2.07", "2001:db8::192.0.7", "2001:db8:::7",
         "127.0.0.1", "::1", "::ffff:127.0.0.1", "fe80::1%2", "255.255.255.255",
     )),
 ])
@@ -49,7 +51,16 @@ def test_reject_ambiguous_or_missing_policy_before_serving(mode, source):
         create_app(access_mode=mode, trusted_source=source)
 
 
-def test_server_validates_listener_and_uses_direct_peer(tmp_path, monkeypatch):
+@pytest.mark.parametrize("host", ["127.1", "::1%1", "[::1]", "::ffff:127.0.0.1"])
+def test_local_rejects_ambiguous_listeners(host):
+    from backend.config import BusinessAccess
+
+    with pytest.raises(RuntimeError, match="loopback"):
+        BusinessAccess("local").validate_listener(host)
+
+
+@pytest.mark.parametrize("ipv6_bind", ["::", "0:0:0:0:0:0:0:0", "0::0", "::0.0.0.0", "2001:db8::192.0.2.7"])
+def test_server_validates_listener_and_uses_direct_peer(tmp_path, monkeypatch, ipv6_bind):
     from backend import server
 
     monkeypatch.setenv("BEEBOX_DATA_DIR", str(tmp_path))
@@ -62,13 +73,13 @@ def test_server_validates_listener_and_uses_direct_peer(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="source|IP"):
         server.main(["--access-mode", "trusted-network"])
     trusted = ["--access-mode", "trusted-network", "--trusted-source", "192.0.2.1"]
-    for host in ([], ["--host", "localhost"], ["--host", "127.0.0.2"], ["--host", "::"]):
+    for host in ([], ["--host", "localhost"], ["--host", "127.0.0.2"], ["--host", ipv6_bind]):
         with pytest.raises(SystemExit, match="listener"):
             server.main(trusted + host)
     assert not served
     server.main(trusted + ["--host", "0.0.0.0"])
     server.main([])
-    server.main(["--host", "::", "--access-mode", "trusted-network", "--trusted-source", "2001:db8::1"])
+    server.main(["--host", ipv6_bind, "--access-mode", "trusted-network", "--trusted-source", "2001:db8::1"])
     cases = [("192.0.2.1", 200), ("192.0.2.1", 401), ("2001:db8::1", 200)]
     for (app, options), (peer, status) in zip(served, cases, strict=True):
         assert options["proxy_headers"] is False

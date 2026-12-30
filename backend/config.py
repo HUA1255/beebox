@@ -38,36 +38,42 @@ class BusinessAccess:
             return
         if self.mode != "trusted-network":
             raise RuntimeError("Unknown access mode")
-        address = _direct_ip(self.trusted_source)
+        address = _parse_ip(self.trusted_source)
         if address is None or address.is_loopback:
             raise RuntimeError("Trusted network requires one exact remote IP address")
 
     def validate_listener(self, host: str) -> None:
-        if self.mode == "local" and not is_loopback_address(host):
-            raise RuntimeError("Local access requires a loopback listener")
+        if self.mode == "local" and host.lower() != "localhost":
+            listener = _parse_ip(host)
+            if listener is None or not listener.is_loopback:
+                raise RuntimeError("Local access requires a loopback listener")
         if self.trusted_source is not None:
-            listener = ipaddress.ip_address(host) if host in {"0.0.0.0", "::"} else _direct_ip(host)
+            listener = _parse_ip(host, allow_unspecified=True)
             source = ipaddress.ip_address(self.trusted_source)
             if listener is None or listener.is_loopback or listener.version != source.version:
                 raise RuntimeError("Trusted source requires a non-loopback listener of the same IP family")
 
     def allows_source(self, peer: str | None) -> bool:
-        address = _direct_ip(peer)
+        address = _parse_ip(peer)
         if address is None or self.mode == "token":
             return False
         if self.mode == "local":
             return address.is_loopback
-        return address == _direct_ip(self.trusted_source)
+        return address == _parse_ip(self.trusted_source)
 
 
-def _direct_ip(value: str | None) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+def _parse_ip(
+    value: str | None, *, allow_unspecified: bool = False
+) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
     if not isinstance(value, str) or "%" in value:
         return None
     try:
         address = ipaddress.ip_address(value)
     except ValueError:
         return None
-    if address.is_unspecified or address.is_multicast or address.is_link_local:
+    if address.is_unspecified:
+        return address if allow_unspecified else None
+    if address.is_multicast or address.is_link_local:
         return None
     if isinstance(address, ipaddress.IPv6Address):
         if address.ipv4_mapped:

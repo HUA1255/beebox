@@ -15,6 +15,10 @@ function ConvertTo-BeeBoxAddress([string]$Address) {
     elseif ($ip.IsIPv4MappedToIPv6 -or $ip.IsIPv6Multicast -or $ip.IsIPv6LinkLocal) {
         throw 'Invalid IPv6 address.'
     }
+    # .NET also accepts leading zeros in an IPv6 address's dotted IPv4 suffix.
+    elseif ($Address.Contains('.') -and $ip.MapToIPv4().ToString() -cne $Address.Split(':')[-1]) {
+        throw 'Invalid IPv4 suffix.'
+    }
     return $ip
 }
 

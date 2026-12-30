@@ -23,7 +23,7 @@ Check ((Resolve-BeeBoxListener $remote.Arguments @{AccessMode='token'}).Argument
 Reject { Resolve-BeeBoxListener $legacy @{AccessMode='local';BindAddress='0.0.0.0'} }
 Reject { Resolve-BeeBoxListener $remote.Arguments @{AccessMode='trusted-network'} }
 Reject { Resolve-BeeBoxListener $legacy @{TrustedSource='192.0.2.7'} }
-foreach ($bad in '127.0.0.1', 'fe80::1%1', '::', '0.0.0.0', '192.0.2.7/24', 'ff02::1', '1.2.3', '::ffff:127.0.0.1') {
+foreach ($bad in '127.0.0.1', 'fe80::1%1', '::', '0.0.0.0', '192.0.2.7/24', 'ff02::1', '1.2.3', '127.0.0.2', '192.0.2.07', '::ffff:127.0.0.1') {
     Reject { Resolve-BeeBoxListener $legacy @{AccessMode='trusted-network';TrustedSource=$bad} }
 }
 Reject { Resolve-BeeBoxListener $remote.Arguments @{BindAddress='192.0.2.2'} }
@@ -35,6 +35,20 @@ Reject { Resolve-BeeBoxListener $local.Arguments $trusted }
 $trusted.TrustedSource = '2001:db8::7'
 $ipv6 = Resolve-BeeBoxListener $local.Arguments $trusted
 Check ($ipv6.BaseUrl -ceq 'http://[::1]:18181') 'IPv6 network listener'
+foreach ($bad in '2001:db8::192.0.2.07', '2001:db8::192.0.7', '2001:db8:::7', '::ffff:192.0.2.7', '0:0:0:0:0:0:0:1') {
+    Reject { Resolve-BeeBoxListener $legacy @{AccessMode='trusted-network';BindAddress='::';TrustedSource=$bad} }
+    Reject { Resolve-BeeBoxListener $legacy @{AccessMode='trusted-network';BindAddress=$bad;TrustedSource='2001:db8::7'} }
+}
+$mixed = Resolve-BeeBoxListener $ipv6.Arguments @{AccessMode='trusted-network';TrustedSource='2001:db8::192.0.2.7'}
+Check ($mixed.Arguments.EndsWith(' --trusted-source 2001:db8::192.0.2.7')) 'Canonical IPv4 suffix'
+foreach ($wildcard in '0:0:0:0:0:0:0:0', '0::0', '::0.0.0.0') {
+    $upgrade = Resolve-BeeBoxListener $ipv6.Arguments.Replace('host :: ', "host $wildcard ") @{}
+    Check ($upgrade.BaseUrl -ceq 'http://[::1]:18181') 'Equivalent IPv6 wildcard on upgrade'
+    Reject { Resolve-BeeBoxListener $legacy @{AccessMode='trusted-network';BindAddress='::';TrustedSource=$wildcard} }
+}
+foreach ($bad in '127.1', '::1%1', '[::1]', '::ffff:127.0.0.1') {
+    Reject { Resolve-BeeBoxListener $legacy @{AccessMode='local';BindAddress=$bad} }
+}
 Write-Output 'Listener checks passed'
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ("beebox-access-" + [guid]::NewGuid())
