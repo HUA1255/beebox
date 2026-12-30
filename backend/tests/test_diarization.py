@@ -5,6 +5,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from support import seed_diarization_model
+
 from backend.models import TranscriptSegment
 from backend.services.errors import BeeBoxError
 
@@ -409,11 +411,6 @@ class _FakePipeline:
         return SimpleNamespace(speaker_diarization=_FakeAnnotation(self.turns))
 
 
-def _write_pyannote_files(model_dir) -> None:
-    model_dir.mkdir(parents=True, exist_ok=True)
-    (model_dir / "config.yaml").write_text("pipeline: {}\n", encoding="utf-8")
-
-
 def _write_wav(path, samples: int = 1600, sample_rate: int = 16000) -> None:
     import soundfile as sf
 
@@ -424,7 +421,7 @@ def _fake_diarization(monkeypatch, tmp_path, pipeline: _FakePipeline):
     from backend.services import diarization
 
     model_dir = tmp_path / "pyannote-community-1"
-    _write_pyannote_files(model_dir)
+    seed_diarization_model(model_dir)
     monkeypatch.setattr(diarization, "diarization_model_dir", lambda model_name=None: model_dir)
     monkeypatch.setattr(diarization, "_load_pipeline", lambda directory: pipeline)
     diarization.unload_pipeline()
@@ -435,7 +432,7 @@ def test_is_diarization_ready_needs_no_token_and_checks_the_model_dir(tmp_path) 
     missing = tmp_path / "missing"
     assert is_diarization_ready(missing) is False
 
-    _write_pyannote_files(missing)
+    seed_diarization_model(missing)
     assert is_diarization_ready(missing) is True
 
 

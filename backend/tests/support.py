@@ -12,6 +12,7 @@ import json
 import math
 import struct
 import wave
+from pathlib import Path
 from typing import Any
 
 SAMPLE_RATE = 16_000
@@ -123,3 +124,23 @@ def seed_bilibili_login(
         encoding="utf-8",
     )
     return path
+
+
+def break_bilibili_login_path(monkeypatch, secrets_dir: Path, error: type[Exception]) -> None:
+    original = Path.is_file
+
+    def unavailable(path):
+        if path == secrets_dir / BILIBILI_COOKIE_FILENAME:
+            raise error("cannot resolve login path")
+        return original(path)
+
+    monkeypatch.setattr(Path, "is_file", unavailable)
+
+
+def seed_diarization_model(model_dir: Path) -> None:
+    model_dir.mkdir(parents=True, exist_ok=True)
+    (model_dir / "config.yaml").write_text("pipeline: {}\n", encoding="utf-8")
+    for name in ("segmentation/pytorch_model.bin", "embedding/pytorch_model.bin", "plda/plda.npz"):
+        path = model_dir / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"synthetic")

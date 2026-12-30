@@ -139,3 +139,14 @@ class ASRSettings(Base):
     ffmpeg_path = Column(Text, nullable=True)
     ffprobe_path = Column(Text, nullable=True)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class NodeIdentity(Base):
+    """A single installation shares the lifecycle of its job database."""
+
+    __tablename__ = "node_identity"
+
+    id = Column(Integer, primary_key=True)
+    instance_id = Column(String, nullable=False, default=lambda: str(uuid.uuid4()))
+    revision = Column(Integer, nullable=False, default=1)
+    declaration = Column(Text, nullable=False)

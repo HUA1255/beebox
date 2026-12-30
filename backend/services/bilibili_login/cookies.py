@@ -269,10 +269,14 @@ def login_status() -> LoginStatus:
     or invalidating daily refresh (ticket #47) writes a marker file, which
     reports ``expired`` even while the cookie file's own timestamp is in range.
     """
-    path = cookie_file_path()
-    if not path.is_file():
-        return LoginStatus(state=LOGIN_ABSENT, detail="No Bilibili login is stored")
-    if invalid_marker_path().is_file():
+    try:
+        path = cookie_file_path()
+        if not path.is_file():
+            return LoginStatus(state=LOGIN_ABSENT, detail="No Bilibili login is stored")
+        invalid = invalid_marker_path().is_file()
+    except (OSError, RuntimeError, ValueError):
+        return LoginStatus(state=LOGIN_ABSENT, detail="Cannot inspect the Bilibili login")
+    if invalid:
         return LoginStatus(
             state=LOGIN_EXPIRED,
             detail="The stored Bilibili login was invalidated by a failed refresh",
