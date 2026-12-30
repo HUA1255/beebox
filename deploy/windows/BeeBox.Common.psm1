@@ -115,12 +115,20 @@ function Read-BeeBoxEnvFile {
         # already handle "token unknown" and "model root unknown".
         return $values
     }
+    return ConvertFrom-BeeBoxEnvLines $lines
+}
+
+function ConvertFrom-BeeBoxEnvLines($lines, [switch]$Strict) {
+    $values = [ordered]@{}
     foreach ($line in $lines) {
         $trimmed = $line.Trim()
         if (-not $trimmed -or $trimmed.StartsWith('#')) {
             continue
         }
         $separator = $trimmed.IndexOf('=')
+        if ($Strict -and $trimmed -cnotmatch '^[A-Za-z_][A-Za-z0-9_]* *=') {
+            throw 'Malformed settings entry.'
+        }
         if ($separator -lt 1) {
             continue
         }
@@ -132,6 +140,7 @@ function Read-BeeBoxEnvFile {
                 $value = $value.Substring(1, $value.Length - 2)
             }
         }
+        if ($Strict -and $values.Contains($key)) { throw 'Duplicate settings key.' }
         $values[$key] = $value
     }
     return $values

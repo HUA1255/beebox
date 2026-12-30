@@ -51,7 +51,7 @@ def make_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     )
     from backend.app import create_app
 
-    return TestClient(create_app())
+    return TestClient(create_app(access_mode="local"), client=("127.0.0.1", 4321))
 
 
 def upload(client: TestClient, *, filename: str = "clip.wav", content: bytes | None = None):
@@ -513,7 +513,7 @@ def test_application_startup_runs_the_cleanup_service(
 
     from backend.app import create_app
 
-    with TestClient(create_app()) as started:
+    with TestClient(create_app(access_mode="local"), client=("127.0.0.1", 4321)) as started:
         wait_until(
             lambda: started.get(f"/v1/jobs/{task_id}").status_code == 404,
             message="app lifespan did not run the retention service",

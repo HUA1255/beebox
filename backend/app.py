@@ -20,7 +20,6 @@ from backend.services.tasks import mark_interrupted_tasks, resume_queued_tasks
 from backend.services.errors import BeeBoxError
 from backend.v1 import register_v1_routes
 from backend.v1.auth import (
-    allows_local_business,
     bearer_role,
     is_business_route,
     supplied_bearer_token,
@@ -42,7 +41,7 @@ def _is_v1_path(path: str) -> bool:
     return path == "/v1" or path.startswith("/v1/")
 
 
-def _query_credentials(request: Request) -> tuple[bool, str]:
+def _query_credentials(request: Request) -> tuple[bool, str | None]:
     """Strip Bearer credentials and single-use tickets from the query string.
 
     Removing them before routing keeps credentials out of access logs and out
@@ -52,14 +51,14 @@ def _query_credentials(request: Request) -> tuple[bool, str]:
         request.scope.get("query_string", b"").decode("utf-8", errors="replace"),
         keep_blank_values=True,
     )
-    query_tokens = {"api_token", "business_token"}
-    supplied_query_token = any(key in query_tokens for key, _ in query_items)
-    supplied_resource_ticket = next(
-        (value for key, value in query_items if key == "resource_ticket"),
-        "",
-    )
+    query_tokens = {"api_token", "business_token", "access_token", "token"}
+    supplied_query_token = any(key.lower() in query_tokens for key, _ in query_items)
+    tickets = [value for key, value in query_items if key.lower() == "resource_ticket"]
+    supplied_resource_ticket = None
+    if tickets:
+        supplied_resource_ticket = tickets[0] if len(tickets) == 1 else ""
     request.scope["query_string"] = urlencode(
-        [(key, value) for key, value in query_items if key not in query_tokens and key != "resource_ticket"],
+        [(key, value) for key, value in query_items if key.lower() not in query_tokens | {"resource_ticket"}],
         doseq=True,
     ).encode("utf-8")
     return supplied_query_token, supplied_resource_ticket
@@ -97,7 +96,8 @@ async def lifespan(_app: FastAPI):
         cleanup.stop()
 
 
-def create_app() -> FastAPI:
+def create_app(*, access_mode: str = "token", trusted_source: str | None = None) -> FastAPI:
+    access = config.BusinessAccess(access_mode, trusted_source)
     # The dev instance must not even start when one of its writable paths
     # points at production (ADR-0010, ticket #55).
     config.validate_dev_instance_paths()
@@ -207,11 +207,19 @@ def create_app() -> FastAPI:
                 "AUTH_INVALID_TOKEN", STAGE_AUTH, headers={"WWW-Authenticate": "Bearer"},
             )
 
-        if request.method == "GET" and path in PUBLIC_PATHS:
-            return await call_next(request)
-
         role = bearer_role(request)
         if role == "admin":
+            return await call_next(request)
+        approved = access.allows_source(request.client.host if request.client else None)
+        public = request.method == "GET" and path in PUBLIC_PATHS
+        if public and role is None:
+            return await call_next(request)
+        if access.mode != "token" and not approved:
+            return error_response(
+                401, "Only the administrator can access BeeBox from this source",
+                "AUTH_REQUIRED", STAGE_AUTH, headers={"WWW-Authenticate": "Bearer"},
+            )
+        if public:
             return await call_next(request)
         business = is_business_route(request.method, path)
         if role == "business":
@@ -220,12 +228,17 @@ def create_app() -> FastAPI:
                     403, "Administrator token required", "AUTH_ADMIN_REQUIRED", STAGE_AUTH
                 )
             return await call_next(request)
-        if business and not supplied_resource_ticket and "authorization" not in request.headers:
-            if allows_local_business():
-                return await call_next(request)
+
+        # Browsers use the console credential or a scoped download ticket.
+        if (
+            approved and business and supplied_resource_ticket is None
+            and "authorization" not in request.headers
+            and "origin" not in request.headers and "sec-fetch-site" not in request.headers
+        ):
+            return await call_next(request)
 
         header_token = supplied_bearer_token(request)
-        if "authorization" not in request.headers and supplied_resource_ticket:
+        if "authorization" not in request.headers and supplied_resource_ticket is not None:
             if resource_tickets.consume(supplied_resource_ticket, path, request.method):
                 return await call_next(request)
             return error_response(

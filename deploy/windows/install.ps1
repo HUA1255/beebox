@@ -46,6 +46,13 @@
     Listen address passed to backend.server. Default 0.0.0.0 (LAN/Tailscale plus
     loopback; the generated Bearer token protects the API).
 
+.PARAMETER AccessMode
+    token, local, or trusted-network. Defaults to the current WinSW policy
+    on reinstall and token on first installation.
+
+.PARAMETER TrustedSource
+    A single remote IP, required with -AccessMode trusted-network.
+
 .PARAMETER ServiceName
     Windows service name. Default BeeBox.
 
@@ -92,6 +99,8 @@ param(
     [string]$ModelRoot,
     [int]$Port = 17494,
     [string]$BindAddress = '0.0.0.0',
+    [string]$AccessMode,
+    [string]$TrustedSource,
     [string]$ServiceName = 'BeeBox',
     [string]$SettingsPath,
     [string]$WinSwSource,
@@ -105,6 +114,7 @@ param(
 $ErrorActionPreference = 'Stop'
 
 Import-Module (Join-Path $PSScriptRoot 'BeeBox.Common.psm1') -Force
+. "$PSScriptRoot/BeeBox.Access.ps1"
 
 $WinSwVersion = '2.12.0'
 $WinSwDownloadUrl = 'https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe'
@@ -387,8 +397,7 @@ function Wait-BeeBoxHealth {
     $lastError = 'no response yet'
     while ((Get-Date) -lt $deadline) {
         try {
-            $headers = @{ Authorization = "Bearer $Token" }
-            $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -Headers $headers -TimeoutSec 5
+            $response = Invoke-BeeBoxMaintenance $Url GET $Token $ServiceName $winSwExecutable 5
             if ($response.StatusCode -eq 200) {
                 return ($response.Content | ConvertFrom-Json)
             }
@@ -450,7 +459,20 @@ $ServiceXmlPath = Join-Path $ServiceDirectory 'BeeBoxService.xml'
 $PythonPath = Join-Path $VenvDirectory 'Scripts\python.exe'
 $appCommit = ''
 
+$plan = Get-BeeBoxInstallPlan $SettingsPath $ServiceXmlPath $PSBoundParameters -DryRun:$IsDryRun
+$settings = $plan.Settings
+$BindAddress = $plan.Listener.Bind
+$Port = $plan.Listener.Port
+if (-not $PSBoundParameters.ContainsKey('ServiceName')) { $ServiceName = $plan.Name }
+if (-not $PSBoundParameters.ContainsKey('ModelRoot') -and $settings['BEEBOX_MODEL_STORAGE_ROOT']) {
+    $ModelRoot = $settings['BEEBOX_MODEL_STORAGE_ROOT']
+}
+if ($settings['BEEBOX_DATA_DIR']) { $DataDirectory = $settings['BEEBOX_DATA_DIR'] }
+if ($settings['BEEBOX_LOG_DIR']) { $LogDirectory = $settings['BEEBOX_LOG_DIR'] }
+if ($settings['BEEBOX_TOOLS_DIR']) { $ToolsDirectory = $settings['BEEBOX_TOOLS_DIR'] }
+
 Write-Step 'BeeBox Windows installer'
+Write-BeeBoxAccessSummary $plan
 Write-Info "Root:        $Root"
 Write-Info "AppSource:   $AppSource"
 Write-Info "GitRemote:   $GitRemote"
@@ -500,6 +522,7 @@ if ($IsDryRun) {
 }
 else {
     Assert-Administrator
+    Assert-BeeBoxBind $BindAddress
     Write-Ok 'Running elevated.'
 }
 
@@ -528,6 +551,7 @@ if ($IsDryRun) {
     Write-DryRun "Stop the existing '$ServiceName' service before replacing application files."
 }
 else {
+    Assert-BeeBoxSnapshot $plan
     $existingService = Get-InstalledService -Name $ServiceName
     if ($null -eq $existingService) {
         Write-Info "No existing '$ServiceName' service."
@@ -589,11 +613,6 @@ Write-Step 'Preparing external tools'
 $toolPaths = Resolve-ToolPaths -ToolsDirectory $ToolsDirectory -FfmpegSourcePath $FfmpegSource -DenoSourcePath $DenoSource
 
 Write-Step 'Preparing machine settings and the Bearer token'
-$existingSettings = Read-BeeBoxEnvFile -Path $SettingsPath
-$settings = [ordered]@{}
-foreach ($key in $existingSettings.Keys) {
-    $settings[$key] = $existingSettings[$key]
-}
 $managed = [ordered]@{
     'BEEBOX_ROOT'                  = $Root
     'BEEBOX_DATA_DIR'              = $DataDirectory
@@ -609,14 +628,20 @@ $managed = [ordered]@{
     'BEEBOX_CONSOLE_DIR'           = $ConsoleDist
 }
 foreach ($key in $managed.Keys) {
-    $settings[$key] = $managed[$key]
+    if (-not $settings.Contains($key) -or $key -eq 'BEEBOX_GIT_COMMIT' -or
+        ($key -eq 'BEEBOX_MODEL_STORAGE_ROOT' -and $PSBoundParameters.ContainsKey('ModelRoot'))) {
+        $settings[$key] = [string]$managed[$key]
+    }
 }
 $tokenWasPresent = $settings.Contains('BEEBOX_API_TOKEN') -and -not [string]::IsNullOrWhiteSpace([string]$settings['BEEBOX_API_TOKEN'])
-if (-not $tokenWasPresent) {
+if (-not $tokenWasPresent -and -not $IsDryRun) {
     $settings['BEEBOX_API_TOKEN'] = New-BeeBoxToken
 }
 if ($IsDryRun) {
-    if ($tokenWasPresent) {
+    if ($plan.Unverified) {
+        Write-DryRun 'Verify existing credentials before installation.'
+    }
+    elseif ($tokenWasPresent) {
         Write-DryRun "Preserve the existing Bearer token in $SettingsPath."
     }
     else {
@@ -628,8 +653,8 @@ else {
     if (-not (Test-Path -LiteralPath $SecretsDirectory -PathType Container)) {
         New-Item -ItemType Directory -Force -Path $SecretsDirectory | Out-Null
     }
-    Write-BeeBoxEnvFile -Path $SettingsPath -Values $settings
     Set-PrivateDirectoryAcl -Path $SecretsDirectory
+    Save-BeeBoxSettings $plan
     if ($tokenWasPresent) {
         Write-Ok "Kept the existing Bearer token in $SettingsPath."
     }
@@ -640,12 +665,13 @@ else {
 
 Write-Step 'Configuring the WinSW service'
 $winSwExecutable = Get-WinSwExecutable -ServiceDirectory $ServiceDirectory -LocalSource $WinSwSource
-$serverArguments = "-m backend.server --host $BindAddress --port $Port"
+$serverArguments = $plan.Listener.Arguments
 if ($IsDryRun) {
     Write-DryRun "Write WinSW XML $ServiceXmlPath (LocalSystem, startmode Automatic, restart after 5 s, resetfailure 1 hour, logs in $LogDirectory)."
     Write-DryRun "Register service '$ServiceName' pointing at $PythonPath and start it."
 }
 else {
+    Assert-BeeBoxSnapshot $plan
     Write-BeeBoxServiceXml -TemplatePath (Join-Path $PSScriptRoot 'BeeBoxService.xml.template') `
         -Destination $ServiceXmlPath `
         -SettingsValues $settings `
@@ -659,11 +685,7 @@ else {
     Install-WindowsService -WinSwExecutable $winSwExecutable -Name $ServiceName
 }
 
-$healthHost = $BindAddress
-if ($BindAddress -eq '0.0.0.0' -or $BindAddress -eq '::' -or $BindAddress -eq '*') {
-    $healthHost = '127.0.0.1'
-}
-$healthUrl = "http://${healthHost}:$Port/v1/health"
+$healthUrl = "$($plan.Listener.BaseUrl)/v1/health"
 
 Write-Step 'Checking service health'
 if ($IsDryRun) {

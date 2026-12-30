@@ -80,6 +80,7 @@ if (-not $env:GCM_INTERACTIVE) {
 }
 
 Import-Module (Join-Path $PSScriptRoot 'BeeBox.Common.psm1') -Force
+. "$PSScriptRoot/BeeBox.Access.ps1"
 
 $IsDryRun = [bool]$DryRun
 
@@ -154,59 +155,6 @@ function Get-CheckoutVersion {
     return $match.Groups[1].Value
 }
 
-function Read-ServiceDefinition {
-    param([Parameter(Mandatory = $true)][string]$Path)
-
-    $definition = [pscustomobject]@{
-        Name      = 'BeeBox'
-        Host      = '127.0.0.1'
-        Port      = 17494
-        Arguments = ''
-    }
-    if (-not (Test-BeeBoxPathQuiet -Path $Path -PathType Leaf)) {
-        return $definition
-    }
-    try {
-        [xml]$document = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
-        $serviceNode = $document.DocumentElement
-        if ($null -eq $serviceNode) {
-            return $definition
-        }
-        $id = [string]$serviceNode.id
-        if ($id) {
-            $definition.Name = $id
-        }
-        $definition.Arguments = [string]$serviceNode.arguments
-        $portMatch = [regex]::Match($definition.Arguments, '--port\s+(\d+)')
-        if ($portMatch.Success) {
-            $definition.Port = [int]$portMatch.Groups[1].Value
-        }
-        $hostMatch = [regex]::Match($definition.Arguments, '--host\s+"?([^\s"]+)"?')
-        if ($hostMatch.Success) {
-            $definition.Host = $hostMatch.Groups[1].Value
-        }
-    }
-    catch {
-        Write-Warn "Could not read the WinSW service definition at ${Path}: $($_.Exception.Message)"
-    }
-    return $definition
-}
-
-function Get-ApiBaseUrl {
-    param(
-        [Parameter(Mandatory = $true)][string]$ListenHost,
-        [Parameter(Mandatory = $true)][int]$ListenPort
-    )
-    $hostName = $ListenHost
-    if ($hostName -eq '0.0.0.0' -or $hostName -eq '::' -or $hostName -eq '*') {
-        $hostName = '127.0.0.1'
-    }
-    if ($hostName.Contains(':')) {
-        $hostName = "[$hostName]"
-    }
-    return "http://${hostName}:$ListenPort"
-}
-
 function Invoke-BeeBoxApi {
     param(
         [Parameter(Mandatory = $true)][string]$BaseUrl,
@@ -215,13 +163,8 @@ function Invoke-BeeBoxApi {
         [Parameter(Mandatory = $true)][string]$Path,
         [int]$TimeoutSeconds = 15
     )
-    $headers = @{}
-    if ($Token) {
-        $headers['Authorization'] = "Bearer $Token"
-    }
     $uri = $BaseUrl.TrimEnd('/') + $Path
-    return Invoke-WebRequest -Uri $uri -Method $Method -Headers $headers `
-        -UseBasicParsing -TimeoutSec $TimeoutSeconds -ErrorAction Stop
+    return Invoke-BeeBoxMaintenance $uri $Method $Token $ServiceName $WinSwExecutable $TimeoutSeconds
 }
 
 function Try-GetHealth {
@@ -310,42 +253,6 @@ function Start-BeeBoxService {
         throw "Service '$Name' did not report Running within 90 seconds."
     }
     Write-Ok "Service '$Name' is running."
-}
-
-function Set-ServiceCommitEnv {
-    param(
-        [Parameter(Mandatory = $true)][string]$Path,
-        [Parameter(Mandatory = $true)][string]$Commit
-    )
-    [xml]$document = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
-    $serviceNode = $document.DocumentElement
-    if ($null -eq $serviceNode) {
-        throw "The WinSW service definition at $Path has no service element."
-    }
-    $envNode = $null
-    foreach ($node in @($serviceNode.env)) {
-        if ($null -ne $node -and $node.name -eq 'BEEBOX_GIT_COMMIT') {
-            $envNode = $node
-            break
-        }
-    }
-    if ($null -eq $envNode) {
-        $envNode = $document.CreateElement('env')
-        [void]$envNode.SetAttribute('name', 'BEEBOX_GIT_COMMIT')
-        [void]$serviceNode.AppendChild($envNode)
-    }
-    [void]$envNode.SetAttribute('value', $Commit)
-
-    $writerSettings = New-Object System.Xml.XmlWriterSettings
-    $writerSettings.Encoding = New-Object System.Text.UTF8Encoding($false)
-    $writerSettings.Indent = $true
-    $writer = [System.Xml.XmlWriter]::Create($Path, $writerSettings)
-    try {
-        $document.Save($writer)
-    }
-    finally {
-        $writer.Dispose()
-    }
 }
 
 function Wait-DeploymentHealth {
@@ -520,19 +427,12 @@ $WinSwExecutable = Join-Path $ServiceDirectory 'BeeBoxService.exe'
 $PythonPath = Join-Path $VenvDirectory 'Scripts\python.exe'
 $LogDirectory = Join-Path $Root 'logs'
 
-$serviceDefinition = Read-ServiceDefinition -Path $ServiceXmlPath
-$ServiceName = $serviceDefinition.Name
-$ApiBaseUrl = Get-ApiBaseUrl -ListenHost $serviceDefinition.Host -ListenPort $serviceDefinition.Port
-$HealthUrl = $ApiBaseUrl.TrimEnd('/') + '/v1/health'
-
-$settingsValues = [ordered]@{}
-if (Test-BeeBoxPathQuiet -Path $SettingsPath -PathType Leaf) {
-    $settingsValues = Read-BeeBoxEnvFile -Path $SettingsPath
-}
-$ApiToken = ''
-if ($settingsValues.Contains('BEEBOX_API_TOKEN')) {
-    $ApiToken = [string]$settingsValues['BEEBOX_API_TOKEN']
-}
+$plan = Get-BeeBoxInstallPlan $SettingsPath $ServiceXmlPath @{} -DryRun:$IsDryRun
+$ServiceName = $plan.Name
+$ApiBaseUrl = $plan.Listener.BaseUrl
+$HealthUrl = "$ApiBaseUrl/v1/health"
+$settingsValues = $plan.Settings
+$ApiToken = [string]$settingsValues['BEEBOX_API_TOKEN']
 
 $startedAt = Get-Date
 $queuePaused = $false
@@ -547,6 +447,7 @@ $serviceStopped = $false
 $filesChanged = $false
 
 Write-Step 'BeeBox deployment'
+Write-BeeBoxAccessSummary $plan
 Write-Info "Root:        $Root"
 Write-Info "Application: $AppDirectory"
 Write-Info "Tag:         $Tag"
@@ -624,8 +525,8 @@ try {
 
     if ($IsDryRun) {
         Write-Info "Administrator: $(Test-IsAdministrator)"
-        if (-not $ApiToken) {
-            Write-Warn "No BEEBOX_API_TOKEN was found in $SettingsPath; API calls would be sent without a Bearer token."
+        if (-not $plan.Unverified -and -not $ApiToken) {
+            Write-Warn 'A real deployment requires an administrator credential.'
         }
     }
     else {
@@ -633,8 +534,9 @@ try {
             throw 'This deployment must run from an elevated Windows PowerShell prompt (Run as administrator) so it can stop and start the BeeBox service.'
         }
         Write-Ok 'Running elevated.'
+        Assert-BeeBoxBind $plan.Listener.Bind
         if (-not $ApiToken) {
-            Write-Warn "No BEEBOX_API_TOKEN was found in $SettingsPath; API calls will be sent without a Bearer token."
+            throw 'Administrator credential missing.'
         }
     }
 
@@ -744,6 +646,7 @@ try {
         Write-DryRun "& $WinSwExecutable stop and wait up to 60 s for status Stopped (files cannot be replaced under a live process)."
     }
     else {
+        Assert-BeeBoxSnapshot $plan
         Stop-BeeBoxService -Name $ServiceName -WinSwExecutable $WinSwExecutable
         $serviceStopped = $true
     }
@@ -819,9 +722,8 @@ try {
     }
     else {
         $settingsValues['BEEBOX_GIT_COMMIT'] = $targetCommit
-        Write-BeeBoxEnvFile -Path $SettingsPath -Values $settingsValues `
-            -Header 'BeeBox machine settings. Written by deploy/windows/install.ps1 and updated by deploy/windows/deploy.ps1. Do not commit this file.'
-        Set-ServiceCommitEnv -Path $ServiceXmlPath -Commit $targetCommit
+        Save-BeeBoxSettings $plan
+        Set-ServiceCommitEnv -Plan $plan -Commit $targetCommit
         Write-Ok 'Deployed commit recorded in settings.env and the WinSW service XML.'
     }
 

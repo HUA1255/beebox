@@ -57,7 +57,7 @@ def _make_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     )
     from backend.app import create_app
 
-    return TestClient(create_app())
+    return TestClient(create_app(access_mode="local"), client=("127.0.0.1", 4321))
 
 
 def _wait_for_completed(client: TestClient, task_id: str) -> dict:

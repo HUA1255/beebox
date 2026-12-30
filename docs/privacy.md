@@ -42,9 +42,12 @@ disconnects; BeeBox does not silently recreate it on the system disk.
 
 ## Local API Boundary
 
-The service binds to `127.0.0.1` by default. Setting `BEEBOX_API_TOKEN` makes
-every `/v1` endpoint except `/v1/health` require a Bearer token, and a
-non-loopback bind is refused at startup unless the token is configured. The
+The server defaults to loopback. The Windows installer defaults to all IPv4
+interfaces. Both default to token access, even when no token is configured.
+A non-loopback bind requires an administrator token. Explicit Local and
+Trusted Network modes allow direct requests from loopback or one selected
+IP address respectively for [business operations](access-control.md).
+All processes on the approved machine share that access. The
 token reduces access from unrelated local software; it is not user
 authentication, disk encryption, or protection from software running as the
 same Windows user.

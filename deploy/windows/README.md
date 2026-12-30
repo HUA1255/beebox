@@ -31,12 +31,28 @@ Invoke-RestMethod http://127.0.0.1:17494/v1/health
 1. 检查 `uv`、`git`、管理员权限、安装根目录与源码目录的合法性。
 2. 建立固定目录结构，把应用 `git clone` 到 `<root>\app`（保留 `.git` 与全部 tag），供之后的 `deploy.ps1` 切 tag。clone 源默认是 `-AppSource` 的 `origin` URL；生产机没有 GitHub 网络时用 `-GitRemote` 指向本地镜像，或用 `-Tag` 直接指定要装出的 tag。
 3. 在 `<root>\app` 执行 `uv sync --frozen`，用 `UV_PROJECT_ENVIRONMENT` 把虚拟环境放到 `<root>\venv`。
-4. 首次运行时生成 `<root>\secrets\settings.env`，其中包含随机 Bearer token；已有 token 时保留，不覆盖。随后把该目录 ACL 收紧为 SYSTEM 与 Administrators。
+4. 首次运行时生成 `<root>\secrets\settings.env`，其中包含随机 Bearer token；已有 token 时保留，不覆盖。写入前将该目录 ACL 收紧为 SYSTEM 与 Administrators。
 5. 把外部工具路径与当前 git 提交写进设置（`BEEBOX_FFMPEG_PATH`、`BEEBOX_FFPROBE_PATH`、`BEEBOX_DENO_PATH`、`BEEBOX_GIT_COMMIT`）。
 6. 下载固定版本 WinSW（v2.12.0，SHA256 校验）或使用 `-WinSwSource` 指定的本地文件，生成服务 XML 并注册为自动启动的 Windows 服务。
 7. 启动服务并轮询 `/v1/health`；失败时打印服务状态与最近的日志。
 
 `<root>\app` 已存在但不是 git checkout（例如旧版安装复制出来的目录）时，安装脚本会拒绝覆盖并提示先移走该目录；这样能保证之后的按 tag 部署可用。
+
+### 业务访问模式和回退
+
+安装前先确认应用版本支持[业务访问模式](../../docs/access-control.md)。脚本只在 WinSW 启动参数中记录选择。旧安装没有这些参数，首次升级沿用 Token。模式不从进程环境或设置文件推断。
+
+| 安装参数 | 行为 |
+| --- | --- |
+| 省略 | 新装用 Token。重装保留已有模式、来源、端口和监听地址 |
+| `-AccessMode local` | 默认改为监听 `127.0.0.1`，不允许非回环监听 |
+| `-AccessMode trusted-network -TrustedSource <IP>` | 每次显式选择都要重新提供一个直连来源。变更监听地址或端口时也要重新确认模式和来源。监听地址必须为非回环地址，并与来源同为 IPv4 或同为 IPv6。原来只在本机监听时，还要显式给出 `-BindAddress <本机接口地址>` |
+| `-AccessMode token` | 删除来源和模式参数，保留当前监听地址，需要时显式恢复原地址 |
+
+1. 先在隔离环境验证版本、控制台、访问模式和防火墙。使用固定来源，检查所有实际监听的 IPv4、IPv6 入口及其他放行规则。安装脚本不会改防火墙。禁止经不受控的代理、端口转发或公网映射访问。
+2. 切换前停新单并排空任务，记录当前版本、监听地址和端口，安全备份设置、服务定义和数据。用已升级的脚本和应用先执行 `install.ps1 -DryRun` 加所选参数，核对计划再安排停服重装。设置和 XML 须为无 BOM 的 UTF-8，遇到重复键或格式异常时先人工核实。若预检后配置改变，写入检查会中止，此时服务可能已停。
+3. 验证指定来源正常上传、提交、取回，其他主机不能访问业务，指定来源也不能无管理员身份暂停、删除或管理凭证。单独验证控制台。维护脚本仅向已确认归属该服务的本机直连发送管理员令牌。无法验证时停止操作。
+4. `deploy.ps1` 只更新版本，保留访问参数。地址、网络边界或版本支持发生变化时，先阻断业务入口，用当前安装脚本执行 `-AccessMode token`，确认无令牌业务被拒绝、管理员可用。回退到不识别模式的旧版之前必须完成此步，再使用旧版本标签。不要用移除令牌的方式切换。
 
 ### DryRun
 
@@ -45,6 +61,8 @@ Invoke-RestMethod http://127.0.0.1:17494/v1/health
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\deploy\windows\install.ps1 -DryRun
 ```
+
+安装和部署预演遇到设置或服务定义读取权限不足时，会提示 `Business access: unverified`。此时计划可能包含默认值，请先核实原配置。正式执行遇到相同权限错误会中止，保留原配置。
 
 CI 会执行语法检查与一次 DryRun，并断言它没有创建任何文件。
 
@@ -235,7 +253,7 @@ catch {
 | `-Tag` | 空 | clone 后检出的 tag；不填则留在远端默认分支 |
 | `-ModelRoot` | `<Root>\models` | 模型存储根；权重位于 `<ModelRoot>\models`，缓存位于 `<ModelRoot>\cache` |
 | `-Port` | `17494` | HTTP 端口 |
-| `-BindAddress` | `0.0.0.0` | 监听地址；局域网 / Tailscale 访问需要 token |
+| `-BindAddress` | `0.0.0.0` | 监听地址，局域网访问默认需要令牌 |
 | `-ServiceName` | `BeeBox` | Windows 服务名 |
 | `-SettingsPath` | `<Root>\secrets\settings.env` | 机器本地设置文件 |
 | `-WinSwSource` | 空（下载固定版本） | 本地 `WinSW-x64.exe`，用于离线安装 |
@@ -268,7 +286,7 @@ C:\BeeBox\
 
 ## 密钥
 
-- Bearer token 只存在于 `<root>\secrets\settings.env`，由安装脚本随机生成（32 字节、base64url、43 个字符）。
+- 管理员令牌保存在 `<root>\secrets\settings.env`，由安装脚本随机生成（32 字节、base64url、43 个字符）。
 - 该目录 ACL 收紧为 `SYSTEM` 与 `Administrators`；普通用户不能读取。读取 token：
 
 ```powershell
@@ -278,7 +296,7 @@ Get-Content C:\BeeBox\secrets\settings.env | Select-String BEEBOX_API_TOKEN
 - `settings.env` 与生成的 `secrets\winsw\BeeBoxService.xml`（其中包含同一 token）都**不得提交到仓库、不得贴进日志或 issue**。
 - 默认端口下，双击本目录的 `bilibili-login.cmd` 即可打开扫码页。自定义端口请收藏控制台地址下的 `/console/credentials?scan=bilibili`。新标签页可能需要先登录控制台。不要在链接里加 token。新扫码默认使用 Web。若平台更改 Web 登录流程，可将 `BEEBOX_BILIBILI_CHANNEL` 配置为 `tv`，下次启动服务后重新扫码。TV 登录不支持 Web 续期。
 - B 站扫码登录确认后，cookie 由服务写入 `<root>\secrets\bilibili-cookies.txt`（Netscape 格式，yt-dlp 直接读取）。对接口只写不读：不回显、日志不记录；只是内部每日刷新会读取该文件续期；`/v1/health` 的 `bilibili_login` 只给出 `valid` / `expired` / `absent`。重新扫码成功会原子覆盖该文件。
-- 重新运行安装会按本次参数重写布局相关键（根目录、数据、模型、日志、工具路径），但保留已有 token；要轮换 token，删除 `settings.env` 中的 `BEEBOX_API_TOKEN=` 行后重新安装（会中断调用方，需同步更新 home 客户端）。
+- 重装保留现有目录和令牌。显式传入 `-ModelRoot` 可替换模型目录。轮换时先安全生成独立的高熵随机令牌，在设置文件中替换旧值后重装，更新控制台和维护脚本。已有设置缺少管理员令牌时会拒绝重装。
 - 重新运行安装时，如果 `<root>\app` 已是 git checkout，脚本会 fetch tag，但只有传了 `-Tag` 才切换 commit；不传就保持当前部署的代码，避免误升到默认分支。日常升级用 `deploy.ps1`。
 - 用 `-SettingsPath` 把设置放到 `secrets` 之外时，脚本只收紧 `secrets` 目录的 ACL，自定义位置需要自行保护。
 

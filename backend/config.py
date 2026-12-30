@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 import ipaddress
 import os
@@ -23,6 +24,63 @@ INGEST_MODE_REFERENCE = "reference"
 INGEST_MODE_COPY = "copy"
 INGEST_MODES = (INGEST_MODE_REFERENCE, INGEST_MODE_COPY)
 DEFAULT_INGEST_MODE = INGEST_MODE_REFERENCE
+
+
+@dataclass(frozen=True)
+class BusinessAccess:
+    mode: str = "token"
+    trusted_source: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.mode in {"token", "local"}:
+            if self.trusted_source is not None:
+                raise RuntimeError("Only trusted-network accepts a trusted source")
+            return
+        if self.mode != "trusted-network":
+            raise RuntimeError("Unknown access mode")
+        address = _parse_ip(self.trusted_source)
+        if address is None or address.is_loopback:
+            raise RuntimeError("Trusted network requires one exact remote IP address")
+
+    def validate_listener(self, host: str) -> None:
+        if self.mode == "local" and host.lower() != "localhost":
+            listener = _parse_ip(host)
+            if listener is None or not listener.is_loopback:
+                raise RuntimeError("Local access requires a loopback listener")
+        if self.trusted_source is not None:
+            listener = _parse_ip(host, allow_unspecified=True)
+            source = ipaddress.ip_address(self.trusted_source)
+            if listener is None or listener.is_loopback or listener.version != source.version:
+                raise RuntimeError("Trusted source requires a non-loopback listener of the same IP family")
+
+    def allows_source(self, peer: str | None) -> bool:
+        address = _parse_ip(peer)
+        if address is None or self.mode == "token":
+            return False
+        if self.mode == "local":
+            return address.is_loopback
+        return address == _parse_ip(self.trusted_source)
+
+
+def _parse_ip(
+    value: str | None, *, allow_unspecified: bool = False
+) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    if not isinstance(value, str) or "%" in value:
+        return None
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return None
+    if address.is_unspecified:
+        return address if allow_unspecified else None
+    if address.is_multicast or address.is_link_local:
+        return None
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped:
+            return None
+    elif address.is_reserved or address.packed[0] == 0:
+        return None
+    return address
 
 
 def is_loopback_address(value: str) -> bool:

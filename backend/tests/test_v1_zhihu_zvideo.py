@@ -88,7 +88,7 @@ def configure_client(
         )
     from backend.app import create_app
 
-    return TestClient(create_app()), root
+    return TestClient(create_app(access_mode="local"), client=("127.0.0.1", 4321)), root
 
 
 def create_url_job(client: TestClient, url: str, **options):
