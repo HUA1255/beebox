@@ -27,7 +27,11 @@ gh issue comment 31 --body "验证结果：..."
 gh issue edit 31 --add-label "ready-for-human"
 ```
 
-只在 `HUA1255/beebox` 建 issue。可以把自己的功能分支推到 GitHub 并开草稿 PR（分支名最好带 issue 编号）；推 main、强推、删远程分支、推 tag、发版、合并 PR、关闭 issue 之前，先问用户。
+只在 `HUA1255/beebox` 建 issue。可以把自己的功能分支推到 GitHub 并开草稿 PR（分支名最好带 issue 编号）。
+
+本次任务已获用户授权时，可将自己提交的 PR 标记为就绪。对同一提交完成规范审查（Standards）和需求审查（Spec），修复问题并通过相关回归、隐私检查及所有必需的 CI 后，可自动合并到目标分支，无需再次询问。合并前核对提交和分支保护要求，不绕过检查。合并后核对远端版本。合并不代表已部署或已验收。
+
+推 main、强推、删远程分支、推 tag、发版、关闭 issue 之前，先问用户。
 
 ## 部署后验收
 
