@@ -354,13 +354,21 @@ def smooth_speaker_segments(
     return result
 
 
-def is_diarization_ready(model_dir: Path | None = None) -> bool:
-    try:
-        import pyannote.audio  # noqa: F401
-    except Exception:
+def is_diarization_ready(
+    model_dir: Path | None = None, *, runtime_available: bool | None = None,
+) -> bool:
+    """Reuse the startup probe on request paths to avoid importing the pipeline."""
+    if runtime_available is False:
         return False
-    directory = model_dir or diarization_model_dir()
-    return _model_files_present(directory)
+    if runtime_available is None:
+        try:
+            import pyannote.audio  # noqa: F401
+        except Exception:
+            return False
+    try:
+        return _model_files_present(model_dir or diarization_model_dir())
+    except (OSError, RuntimeError, ValueError, TypeError, AttributeError):
+        return False
 
 
 def diarization_model_dir(model_name: str | None = None) -> Path:

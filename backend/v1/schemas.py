@@ -391,7 +391,8 @@ class JobResultResponse(BaseModel):
 
 
 class LinkReadiness(BaseModel):
-    asr: bool = Field(description="Explicit prefer=asr, including anonymous audio")
+    asr: bool = Field(description="Explicit prefer=asr with default diarization")
+    asr_without_diarization: bool = Field(description="Explicit prefer=asr and diarization=false")
     subtitles: bool = Field(description="Can request platform subtitles if the work provides them")
 
 
@@ -407,7 +408,8 @@ class TranscriptionCapability(BaseModel):
     execution: Literal["job"]
     limits: dict[str, int]
     data_use: list[str]
-    ready: bool = Field(description="Default ASR model for files and direct media")
+    ready: bool = Field(description="Files and direct media with default diarization")
+    ready_without_diarization: bool = Field(description="Files and direct media with diarization=false")
 
 
 class NodeManifest(BaseModel):

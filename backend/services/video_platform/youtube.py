@@ -84,7 +84,8 @@ def provider_status() -> dict[str, Any]:
         mode = "invalid"
     try:
         plugin = metadata.version("bgutil-ytdlp-pot-provider")
-    except metadata.PackageNotFoundError:
+    except Exception:
+        # A missing or unreadable distribution must not break other platforms.
         plugin = None
     status = dict(mode=mode, plugin_version=plugin, script_present=None,
                   deno_available=None, server_version=None, versions_match=None)

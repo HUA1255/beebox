@@ -1056,8 +1056,13 @@
       "LinkReadiness": {
         "properties": {
           "asr": {
-            "description": "Explicit prefer=asr, including anonymous audio",
+            "description": "Explicit prefer=asr with default diarization",
             "title": "Asr",
+            "type": "boolean"
+          },
+          "asr_without_diarization": {
+            "description": "Explicit prefer=asr and diarization=false",
+            "title": "Asr Without Diarization",
             "type": "boolean"
           },
           "subtitles": {
@@ -1068,6 +1073,7 @@
         },
         "required": [
           "asr",
+          "asr_without_diarization",
           "subtitles"
         ],
         "title": "LinkReadiness",
@@ -1642,8 +1648,13 @@
             "type": "array"
           },
           "ready": {
-            "description": "Default ASR model for files and direct media",
+            "description": "Files and direct media with default diarization",
             "title": "Ready",
+            "type": "boolean"
+          },
+          "ready_without_diarization": {
+            "description": "Files and direct media with diarization=false",
+            "title": "Ready Without Diarization",
             "type": "boolean"
           }
         },
@@ -1659,7 +1670,8 @@
           "execution",
           "limits",
           "data_use",
-          "ready"
+          "ready",
+          "ready_without_diarization"
         ],
         "title": "TranscriptionCapability",
         "type": "object"

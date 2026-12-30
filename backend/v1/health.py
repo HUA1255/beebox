@@ -17,15 +17,17 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from backend import __version__, config
+from backend.backends import get_model_config
 from backend.database import get_db, session as db_session
 from backend.database.models import ASRSettings, NodeIdentity
-from backend.services import bilibili_login
-from backend.services import gpu_queue
+from backend.services import aligner, bilibili_login, diarization
+from backend.services import gpu_queue, model_storage, models
 from backend.services import platform as platform_service
 from backend.services import uploads, video_platform
 from backend.services.errors import BeeBoxError
+from backend.services.ffmpeg_tools import resolve_tool
 from backend.services.process_utils import no_window_kwargs
-from backend.services.speech_engine import get_speech_engine
+from backend.services.speech_engine import ENGINE_LOCAL, get_speech_engine
 from backend.services.video_platform.youtube import provider_status
 from backend.v1.auth import is_authenticated
 from backend.v1.schemas import (
@@ -144,21 +146,43 @@ def health(request: Request) -> HealthResponse:
     )
 
 
-def _transcription_ready(db: Session) -> bool:
-    """Check the default model without loading weights or running inference."""
+def _transcription_readiness(db: Session) -> tuple[bool, bool]:
+    """Check default requests and explicit diarization=false, without inference."""
     settings = db.get(ASRSettings, 1)
     name = settings.default_model_name if settings else None
     try:
-        get_speech_engine().ensure_ready(name or config.DEFAULT_LOCAL_MODEL_NAME)
-    except (BeeBoxError, OSError, ValueError):
-        return False
-    return True
+        # Check general media support, even if a particular WAV needs no conversion.
+        for tool in ("ffmpeg", "ffprobe"):
+            path = getattr(settings, f"{tool}_path", None)
+            if not resolve_tool(tool, path, check_version=False).available:
+                return False, False
+        engine = get_speech_engine()
+        model_name = name or config.DEFAULT_LOCAL_MODEL_NAME
+        if engine.name != ENGINE_LOCAL:
+            engine.ensure_ready(model_name)
+            return True, True
+        model = get_model_config(model_name)
+        if model is None or not model_storage.inspect_storage(include_usage=False)["available"]:
+            return False, False
+        runtime = platform_service.runtime_probe_snapshot()
+        if not models.check_model_compatibility(model_name, runtime_snapshot=runtime)["compatible"]:
+            return False, False
+        if model.adapter == "qwen3_asr" and not aligner.is_aligner_ready():
+            return False, False
+        if not model.supports_diarization:
+            speakers_ready = diarization.is_diarization_ready(
+                runtime_available=bool(runtime.get("pyannote_available")),
+            )
+            return speakers_ready, True
+    except (BeeBoxError, OSError, RuntimeError, ValueError):
+        return False, False
+    return True, True
 
 
 @router.get("/capabilities", response_model=NodeManifest)
 def capabilities(db: Session = Depends(get_db)) -> NodeManifest:
     """Describe this installation for authenticated callers."""
-    ready = _transcription_ready(db)
+    ready, plain_asr = _transcription_readiness(db)
     transcription = TranscriptionCapability(
         id="speech.transcribe",
         major=1,
@@ -169,14 +193,17 @@ def capabilities(db: Session = Depends(get_db)) -> NodeManifest:
         limits={"max_parallel": 1, "max_upload_bytes": uploads.max_upload_bytes()},
         data_use=["node_local"],
         ready=ready,
+        ready_without_diarization=plain_asr,
         platforms=[rule.platform for rule in video_platform.PLATFORM_RULES],
         platform_subtitles=[
             rule.platform for rule in video_platform.PLATFORM_RULES
             if rule.capabilities.has_platform_subtitles
         ],
-        link_readiness=_link_readiness(ready),
+        link_readiness=_link_readiness(ready, plain_asr),
     )
-    static = transcription.model_dump_json(exclude={"ready", "link_readiness"})
+    static = transcription.model_dump_json(
+        exclude={"ready", "ready_without_diarization", "link_readiness"},
+    )
     declaration = f"1:{__version__}:{static}"
     identity = db.get(NodeIdentity, 1)
     if identity is None or identity.declaration != declaration:
@@ -201,7 +228,7 @@ def capabilities(db: Session = Depends(get_db)) -> NodeManifest:
     )
 
 
-def _link_readiness(model_ready: bool) -> dict[str, LinkReadiness]:
+def _link_readiness(model_ready: bool, plain_asr: bool) -> dict[str, LinkReadiness]:
     downloader = bool(video_platform.yt_dlp_version())
     youtube = provider_status()
     result = {}
@@ -213,10 +240,12 @@ def _link_readiness(model_ready: bool) -> dict[str, LinkReadiness]:
         if subtitles and rule.capabilities.requires_login:
             try:
                 subtitles = not bilibili_login.login_unavailable()
-            except (OSError, ValueError):
+            except (OSError, RuntimeError, ValueError):
                 subtitles = False
         result[rule.platform] = LinkReadiness(
-            asr=available and model_ready, subtitles=subtitles,
+            asr=available and model_ready,
+            asr_without_diarization=available and plain_asr,
+            subtitles=subtitles,
         )
     return result
 
