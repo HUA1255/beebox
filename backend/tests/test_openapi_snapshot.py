@@ -66,6 +66,13 @@ def test_openapi_snapshot_documents_the_v1_surface() -> None:
     assert {"delete"} <= set(paths["/v1/jobs/{job_id}"])
 
 
+def test_manifest_declares_access_mode_on_success() -> None:
+    success = load_snapshot()["paths"]["/v1/capabilities"]["get"]["responses"]["200"]
+    mode = success["headers"]["X-Node-Access-Mode"]
+    assert mode["required"] is True
+    assert set(mode["schema"]["enum"]) == {"token", "local", "trusted_network"}
+
+
 def test_openapi_snapshot_contains_only_v1_paths() -> None:
     paths = load_snapshot()["paths"]
 

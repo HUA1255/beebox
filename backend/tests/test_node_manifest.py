@@ -321,3 +321,32 @@ def test_downloader_failure_only_disables_links(client, monkeypatch):
         link.update(asr=False, asr_without_diarization=False, subtitles=False)
     monkeypatch.setenv("BEEBOX_VIDEO_PLATFORM", "invalid")
     assert client.get("/v1/capabilities").json() == expected
+
+
+@pytest.mark.parametrize("mode, peer, expected", [
+    ("token", "127.0.0.1", "token"),
+    ("local", "::1", "local"),
+    ("trusted-network", "192.0.2.8", "trusted_network"),
+])
+def test_manifest_reports_effective_access_mode(client, mode, peer, expected):
+    from backend.app import create_app
+
+    source = peer if mode == "trusted-network" else None
+    app = create_app(access_mode=mode, trusted_source=source)
+    caller = TestClient(app, client=(peer, 4321))
+    path = "/v1/capabilities"
+    baseline = client.get(path).json()
+    headers = {"Authorization": "Bearer synthetic-worker"}
+    for credentials in ([headers] if mode == "token" else [headers, {}]):
+        response = caller.get(path, headers=credentials)
+        assert response.status_code == 200
+        assert response.headers.get_list("X-Node-Access-Mode") == [expected]
+        assert response.json() == baseline
+
+    if mode == "token":
+        denied = caller.get(path)
+    else:
+        other = TestClient(app, client=("192.0.2.90", 4321))
+        denied = other.get(path, headers=headers)
+    assert denied.status_code == 401
+    assert "X-Node-Access-Mode" not in denied.headers

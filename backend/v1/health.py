@@ -11,7 +11,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy import text
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
@@ -179,8 +179,22 @@ def _transcription_readiness(db: Session) -> tuple[bool, bool]:
     return True, True
 
 
-@router.get("/capabilities", response_model=NodeManifest)
-def capabilities(db: Session = Depends(get_db)) -> NodeManifest:
+@router.get(
+    "/capabilities",
+    response_model=NodeManifest,
+    responses={
+        200: {
+            "headers": {
+                "X-Node-Access-Mode": {
+                    "description": "Effective business access mode, independent of the request credentials.",
+                    "required": True,
+                    "schema": {"type": "string", "enum": ["token", "local", "trusted_network"]},
+                },
+            },
+        },
+    },
+)
+def capabilities(request: Request, response: Response, db: Session = Depends(get_db)) -> NodeManifest:
     """Describe this installation for authenticated callers."""
     ready, plain_asr = _transcription_readiness(db)
     transcription = TranscriptionCapability(
@@ -217,6 +231,7 @@ def capabilities(db: Session = Depends(get_db)) -> NodeManifest:
         db.commit()
         identity = db.get(NodeIdentity, 1)
 
+    response.headers["X-Node-Access-Mode"] = request.app.state.business_access.mode.replace("-", "_")
     return NodeManifest(
         document="node.manifest",
         protocol=1,

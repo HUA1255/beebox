@@ -2106,7 +2106,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-Node-Access-Mode": {
+                "description": "Effective business access mode, independent of the request credentials.",
+                "required": true,
+                "schema": {
+                  "enum": [
+                    "token",
+                    "local",
+                    "trusted_network"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "summary": "Capabilities",
