@@ -114,6 +114,8 @@ def create_app(*, access_mode: str = "token", trusted_source: str | None = None)
         openapi_url=None,
     )
 
+    app.state.business_access = access
+
     @app.exception_handler(BeeBoxError)
     async def handle_beebox_error(_request: Request, exc: BeeBoxError):
         return JSONResponse(

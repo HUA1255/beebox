@@ -17,6 +17,8 @@
 | Local | `--access-mode local --host 127.0.0.1` | 仅回环监听和回环来源，可省略业务令牌 |
 | Trusted Network | `--access-mode trusted-network --trusted-source <IP> --host <监听地址>` | 仅允许一个直连来源，可省略业务令牌 |
 
+调用方可从[能力清单](node-manifest.md#核对业务访问模式)的成功响应头 `X-Node-Access-Mode` 核对实际模式，无需另发匿名请求。
+
 令牌、来源和票据依次受以下约束。
 
 - 管理员令牌始终独立有效。公开健康探测和控制台静态页面保持可用。无令牌不能管理，也看不到当前任务标识。
