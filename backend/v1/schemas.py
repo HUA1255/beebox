@@ -388,3 +388,33 @@ class JobResultResponse(BaseModel):
     paragraphs: list[ResultParagraph]
     speakers: list[ResultSpeaker]
     source: JobSourceInfo
+
+
+class LinkReadiness(BaseModel):
+    asr: bool = Field(description="Explicit prefer=asr, including anonymous audio")
+    subtitles: bool = Field(description="Can request platform subtitles if the work provides them")
+
+
+class TranscriptionCapability(BaseModel):
+    id: Literal["speech.transcribe"]
+    major: Literal[1]
+    binding: Literal["beebox.transcription.v1"]
+    accepts: list[str]
+    platforms: list[str]
+    platform_subtitles: list[str]
+    link_readiness: dict[str, LinkReadiness]
+    produces: list[str]
+    execution: Literal["job"]
+    limits: dict[str, int]
+    data_use: list[str]
+    ready: bool = Field(description="Default ASR model for files and direct media")
+
+
+class NodeManifest(BaseModel):
+    document: Literal["node.manifest"]
+    protocol: Literal[1]
+    instance_id: str = Field(min_length=1)
+    product: Literal["beebox"]
+    product_version: str = Field(min_length=1)
+    revision: int = Field(ge=1)
+    capabilities: list[TranscriptionCapability]

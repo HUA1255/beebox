@@ -128,6 +128,7 @@ def test_v1_contract_routes_stay_registered(tmp_path: Path) -> None:
 
     expected = {
         ("GET", "/v1/health"),
+        ("GET", "/v1/capabilities"),
         ("GET", "/v1/errors"),
         ("POST", "/v1/admin/youtube-cookie"),
         ("GET", "/v1/admin/youtube-cookie"),
@@ -180,6 +181,7 @@ def test_fresh_database_contains_only_retained_tables(tmp_path: Path) -> None:
 
     assert tables == {
         "asr_settings",
+        "node_identity",
         "schema_migrations",
         "task_diagnostics",
         "task_logs",

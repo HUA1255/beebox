@@ -1,12 +1,12 @@
-# 转写能力清单（拟议）
+# 转写能力清单
 
-[合成响应](../backend/tests/fixtures/node-manifest.json) 展示拟议的 `GET /v1/capabilities`。当前版本没有这个路由。现有契约见 [OpenAPI 快照](../openapi.json)，调用方无需先读取清单。
+[合成响应](../backend/tests/fixtures/node-manifest.json) 展示 `GET /v1/capabilities` 的兼容子集。现有契约见 [OpenAPI 快照](../openapi.json)，调用方无需先读取清单。
 
 ## 如何读样例
 
 - `document=node.manifest`，`protocol=1` 指清单协议，`major=1` 指转写能力主版本。`product_version` 取自 `backend.__version__`，与健康检查的 `version` 同源。样例固定使用 1.0.5 作为示意。
-- `instance_id` 标识一次安装，重启保持不变。每个实例单独维护递增的 `revision`，只在静态声明变化时递增，例如增加输入类型。
-- `capabilities` 列出安装支持。`speech.transcribe` 表示节点在本地转写，`ready` 表示当前能否接收该能力的新任务。所需模型不可用时保留声明并设为 `false`。队列繁忙但仍可接收任务时保持 `true`，任务按序等待。这两种变化都不增加 `revision`。已有转写稿仍可导出。
+- `instance_id` 初次读取时生成并保存到任务数据库。重启保持不变，使用新数据库生成新编号。复制数据库会复制身份，不能让两个副本同时接单。`revision` 从 1 开始，在读取时检测到版本、输入、导出、平台支持或限制等静态声明变化时递增。
+- `capabilities` 列出安装支持。`speech.transcribe` 表示节点在本地转写，`ready` 表示默认语音引擎的模型就绪检查通过，适用于文件和媒体直链。请同时检查健康接口的存储和队列状态。所需模型不可用时保留声明并设为 `false`。队列繁忙但仍可接收任务时保持 `true`，任务按序等待。这两种变化都不增加 `revision`。已有转写稿仍可导出。
 
 ## 对应现有接口
 
@@ -15,9 +15,18 @@
 | 输入 | 提交方式 |
 | --- | --- |
 | `audio.file` | 先向 `POST /v1/files` 上传文件，再提交 `source.type=file` 和返回的 `file_id` |
+| `media.link` | 提交 `source.type=url` 和单个作品的 `url`，支持的平台见 `platforms` |
 | `media.direct` | 提交 `source.type=direct` 和音视频文件的 `url`，节点需联网下载 |
 
-轮询 `GET /v1/jobs/{job_id}` 至 `succeeded`，再用 `GET /v1/jobs/{job_id}/exports/{format}` 获取导出物。`md` 对应 `transcript.md`，`srt` 对应 `subtitles.srt`。本例只声明这组输入与导出物。原有媒体链接（`source.type=url`）和 TXT 导出仍可用。
+轮询 `GET /v1/jobs/{job_id}` 至 `succeeded`，再用 `GET /v1/jobs/{job_id}/exports/{format}` 获取导出物。`md` 对应 `transcript.md`，`srt` 对应 `subtitles.srt`。另有 `txt` 对应 `transcript.txt`。`limits.max_upload_bytes` 限制上传和媒体直链的文件大小。转写在节点本地运行，媒体链接和媒体直链需要访问相应的外部站点。
+
+## 媒体链接就绪
+
+`platform_subtitles` 列出支持平台字幕的站点。`link_readiness` 按平台提供实时检查结果，它和 `ready` 都不计入静态版本。
+
+- `asr` 对应显式选择 `prefer=asr`，需要下载工具和语音模型。B 站未登录时，此选项允许匿名音轨，默认请求仍要求登录。
+- `subtitles` 表示可尝试请求平台字幕。支持人工和自动生成字幕。它无需语音模型，缺少指定语言时不能保证成功。默认流程找不到可用字幕时可能需要语音识别。
+- 仅检查本地条件。平台登录、下载工具和 YouTube 提供方配置都可能限制可用路径。清单查询不访问作品，不保证网络、登录或具体字幕轨道可用。
 
 ## 访问边界
 
@@ -26,7 +35,7 @@
 - 公开探测仅有 `GET /v1/health`。其 `ready` 检查数据库和存储，无法确认转写模型可用。匿名请求可见队列长度和暂停状态，当前任务标识和类型仅对已认证调用方可见。
 - 文件、任务、结果和导出与管理操作共用 Bearer 鉴权。队列暂停与恢复、模型管理、平台登录和凭证管理没有独立的管理员权限。查询参数 `api_token` 不能代替请求头。
 - 已认证调用方可用 `POST /v1/resource-tickets` 申请单次票据，60 秒内可在无 Bearer 的请求中用 `resource_ticket` 访问指定路径和方法（GET 或 HEAD）。目前校验允许符合路径规则的 `/v1/` 读取请求，包括管理读取，未限制为文件和导出物。
-- 拟议清单应要求业务鉴权，不开放匿名探测。若要排除票据读取，需另行收紧票据范围。本例不改变鉴权。
+- `GET /v1/capabilities` 沿用业务鉴权和现有单次票据范围。匿名请求不能读取清单。
 
 ## 离线复验
 

@@ -1,10 +1,11 @@
-"""Offline contract for the proposed GET /v1/capabilities response."""
+"""Offline contract for the sample and live GET /v1/capabilities response."""
 
 import json
 from pathlib import Path
 from typing import Literal
 
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 
@@ -83,3 +84,97 @@ def test_unavailable_model_keeps_transcription_declared(manifest: dict) -> None:
     parsed = Manifest.model_validate(manifest)
     assert parsed.capabilities[0].ready is False
     assert parsed.revision == 7
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch, fake_speech):
+    from backend.app import create_app
+
+    monkeypatch.setenv("BEEBOX_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("BEEBOX_MODEL_STORAGE_ROOT", str(tmp_path / "models"))
+    monkeypatch.setenv("BEEBOX_SECRETS_DIR", str(tmp_path / "secrets"))
+    monkeypatch.setenv("BEEBOX_API_TOKEN", "synthetic")
+    monkeypatch.setenv("BEEBOX_VIDEO_PLATFORM", "fake")
+    monkeypatch.setenv("BEEBOX_VIDEO_FAKE_ROOT", str(tmp_path))
+    monkeypatch.setenv("BEEBOX_YOUTUBE_PO_TOKEN_PROVIDER", "off")
+    (tmp_path / "videos.json").write_text('{"videos":[]}', encoding="utf-8")
+    fake_speech()
+    return TestClient(create_app(), headers={"Authorization": "Bearer synthetic"})
+
+
+def test_live_manifest_requires_business_access(client):
+    body = client.get("/v1/capabilities")
+    assert body.status_code == 200
+    parsed = Manifest.model_validate(body.json())
+    assert parsed.product_version == client.get("/v1/health").json()["version"]
+    client.headers.clear()
+    assert client.get("/v1/capabilities").status_code == 401
+
+
+def test_restart_and_upload_limit_changes(client, tmp_path, monkeypatch):
+    from backend.app import create_app
+
+    first = client.get("/v1/capabilities").json()
+    restarted = TestClient(create_app(), headers=client.headers)
+    assert restarted.get("/v1/capabilities").json() == first
+    monkeypatch.setenv("BEEBOX_MAX_UPLOAD_BYTES", "123")
+    changed = restarted.get("/v1/capabilities").json()
+    assert changed["revision"] == first["revision"] + 1
+    assert changed["capabilities"][0]["limits"]["max_upload_bytes"] == 123
+    assert changed["instance_id"] == first["instance_id"]
+    monkeypatch.setenv("BEEBOX_DATA_DIR", str(tmp_path / "other"))
+    assert client.get("/v1/capabilities").json()["instance_id"] != first["instance_id"]
+
+
+def test_model_loss_preserves_exports_and_revision(client, monkeypatch):
+    before = client.get("/v1/capabilities").json()
+    assert before["capabilities"][0]["ready"] is True
+    # No model is installed in this test's empty model root.
+    monkeypatch.delenv("BEEBOX_SPEECH_ENGINE")
+    after = client.get("/v1/capabilities").json()
+    cap = after["capabilities"][0]
+    assert cap["ready"] is False
+    assert cap["link_readiness"]["youtube"] == {"asr": False, "subtitles": True}
+    assert set(cap["accepts"]) == {"audio.file", "media.direct", "media.link"}
+    assert set(cap["produces"]) == {"transcript.md", "transcript.txt", "subtitles.srt"}
+    assert after["revision"] == before["revision"]
+
+
+def test_platform_readiness_is_independent(client, monkeypatch, tmp_path):
+    from support import seed_bilibili_login
+
+    first = client.get("/v1/capabilities").json()
+    cap = first["capabilities"][0]
+    assert cap["ready"] is True
+    assert set(cap["platform_subtitles"]) == {"bilibili", "youtube"}
+    links = cap["link_readiness"]
+    assert links["bilibili"] == {"asr": True, "subtitles": False}
+    assert links["youtube"] == {"asr": True, "subtitles": True}
+    assert links["x"] == links["zhihu"] == {"asr": True, "subtitles": False}
+
+    seed_bilibili_login(tmp_path / "secrets")
+    after = client.get("/v1/capabilities").json()
+    assert after["capabilities"][0]["link_readiness"]["bilibili"]["subtitles"]
+    assert after["revision"] == first["revision"]
+
+    monkeypatch.setenv("BEEBOX_YOUTUBE_PO_TOKEN_PROVIDER", "invalid")
+    unavailable = client.get("/v1/capabilities").json()
+    current = unavailable["capabilities"][0]
+    assert not any(current["link_readiness"]["youtube"].values())
+    assert current["link_readiness"]["bilibili"]["subtitles"] is True
+    assert current["ready"] is True
+    assert unavailable["revision"] == first["revision"]
+
+
+def test_queued_audio_keeps_the_same_manifest(client, wav_bytes):
+    before = client.get("/v1/capabilities").json()
+    assert client.post("/v1/queue/pause").status_code == 200
+    file_id = client.post(
+        "/v1/files", files={"file": ("clip.wav", wav_bytes, "audio/wav")}
+    ).json()["id"]
+    job = client.post(
+        "/v1/jobs", json={"source": {"type": "file", "file_id": file_id}}
+    ).json()
+    assert job["status"] == "queued"
+    assert client.get("/v1/capabilities").json() == before
+    assert client.post(f"/v1/jobs/{job['id']}/cancel").status_code == 200

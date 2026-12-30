@@ -11,19 +11,31 @@ import os
 import subprocess
 from pathlib import Path
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import text
+from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.orm import Session
 
 from backend import __version__, config
-from backend.database import session as db_session
+from backend.database import get_db, session as db_session
+from backend.database.models import ASRSettings, NodeIdentity
 from backend.services import bilibili_login
 from backend.services import gpu_queue
 from backend.services import platform as platform_service
-from backend.services import video_platform
+from backend.services import uploads, video_platform
+from backend.services.errors import BeeBoxError
 from backend.services.process_utils import no_window_kwargs
+from backend.services.speech_engine import get_speech_engine
 from backend.services.video_platform.youtube import provider_status
 from backend.v1.auth import is_authenticated
-from backend.v1.schemas import GpuState, HealthResponse, QueueState
+from backend.v1.schemas import (
+    GpuState,
+    HealthResponse,
+    LinkReadiness,
+    NodeManifest,
+    QueueState,
+    TranscriptionCapability,
+)
 
 router = APIRouter(prefix="/v1", tags=["v1"])
 
@@ -130,3 +142,89 @@ def health(request: Request) -> HealthResponse:
         yt_dlp_version=video_platform.yt_dlp_version(),
         bilibili_login=bilibili_login.login_status().state,
     )
+
+
+def _transcription_ready(db: Session) -> bool:
+    """Check the default model without loading weights or running inference."""
+    settings = db.get(ASRSettings, 1)
+    name = settings.default_model_name if settings else None
+    try:
+        get_speech_engine().ensure_ready(name or config.DEFAULT_LOCAL_MODEL_NAME)
+    except (BeeBoxError, OSError, ValueError):
+        return False
+    return True
+
+
+@router.get("/capabilities", response_model=NodeManifest)
+def capabilities(db: Session = Depends(get_db)) -> NodeManifest:
+    """Describe this installation for authenticated callers."""
+    ready = _transcription_ready(db)
+    transcription = TranscriptionCapability(
+        id="speech.transcribe",
+        major=1,
+        binding="beebox.transcription.v1",
+        accepts=["audio.file", "media.direct", "media.link"],
+        produces=["transcript.md", "subtitles.srt", "transcript.txt"],
+        execution="job",
+        limits={"max_parallel": 1, "max_upload_bytes": uploads.max_upload_bytes()},
+        data_use=["node_local"],
+        ready=ready,
+        platforms=[rule.platform for rule in video_platform.PLATFORM_RULES],
+        platform_subtitles=[
+            rule.platform for rule in video_platform.PLATFORM_RULES
+            if rule.capabilities.has_platform_subtitles
+        ],
+        link_readiness=_link_readiness(ready),
+    )
+    static = transcription.model_dump_json(exclude={"ready", "link_readiness"})
+    declaration = f"1:{__version__}:{static}"
+    identity = db.get(NodeIdentity, 1)
+    if identity is None or identity.declaration != declaration:
+        # Concurrent first probes must share one identity and revision.
+        statement = insert(NodeIdentity).values(id=1, declaration=declaration)
+        db.execute(statement.on_conflict_do_update(
+            index_elements=["id"],
+            set_={"declaration": declaration, "revision": NodeIdentity.revision + 1},
+            where=NodeIdentity.declaration != declaration,
+        ))
+        db.commit()
+        identity = db.get(NodeIdentity, 1)
+
+    return NodeManifest(
+        document="node.manifest",
+        protocol=1,
+        instance_id=identity.instance_id,
+        product="beebox",
+        product_version=__version__,
+        revision=identity.revision,
+        capabilities=[transcription],
+    )
+
+
+def _link_readiness(model_ready: bool) -> dict[str, LinkReadiness]:
+    downloader = bool(video_platform.yt_dlp_version())
+    youtube = provider_status()
+    result = {}
+    for rule in video_platform.PLATFORM_RULES:
+        available = downloader
+        if rule.platform == video_platform.PLATFORM_YOUTUBE:
+            available = available and _youtube_ready(youtube)
+        subtitles = available and rule.capabilities.has_platform_subtitles
+        if subtitles and rule.capabilities.requires_login:
+            try:
+                subtitles = not bilibili_login.login_unavailable()
+            except (OSError, ValueError):
+                subtitles = False
+        result[rule.platform] = LinkReadiness(
+            asr=available and model_ready, subtitles=subtitles,
+        )
+    return result
+
+
+def _youtube_ready(status: dict) -> bool:
+    """Local configuration only. Do not contact the provider."""
+    if status["mode"] == "bgutil-script":
+        return bool(status["script_present"] and status["deno_available"] and status["versions_match"])
+    if status["mode"] == "bgutil-http":
+        return bool(status["plugin_version"])
+    return status["mode"] == "off"
