@@ -157,6 +157,19 @@ docs/                  ADRs, model guide, privacy, CI, roadmap, spike report, fi
 openapi.json           API contract snapshot
 ```
 
+## Known limitations
+
+- **Platform**: Windows 11 + NVIDIA GPU is currently the only supported production environment. macOS / Linux can be used for development and some model verification.
+- **Queue**: one GPU, one queue, concurrency 1, no priorities; a long job blocks the GPU jobs behind it. Video jobs with platform subtitles are not affected.
+- **Users**: separate operator and business tokens, with shared job data and no quotas. Not suitable for exposure to the internet.
+- **Diarization**: short interjections and hosts can be split into several labels, speaker changes can cut a sentence in two, and overlapping speech may be attributed inaccurately. When a very short clip yields no speaker turns, the whole clip is output as one speaker and the stage log records `single_speaker_fallback`.
+- **Timestamps**: BeeBox uses the timing from platform subtitles and skips character-level alignment and speaker diarization for those jobs. Models that do not emit timestamps natively (such as Fun-ASR-Nano and Cohere Transcribe) currently get only segment-level timing.
+- **Real time**: no streaming or real-time transcription; only files and links.
+- **Models**: NeMo models (Parakeet, Canary) have not been verified on real CUDA hardware; FireRedASR2 accepts at most 60 seconds per input; some Hugging Face models need extra authorisation or a mirror.
+- **Video platforms**: Bilibili, YouTube, X, and Zhihu integrations rely on undocumented APIs and can break when the platforms change. BeeBox attempts Web renewal when requested by Bilibili. An expired login requires a fresh scan ([ADR-0015](adr/0015-web-qr-renewal.md)); age-restricted YouTube videos need an uploaded cookie; X supports single posts only, protected or blocked posts report login required, and text- or image-only posts report no downloadable video (not retried); Zhihu supports zvideo only, not videos inside answers or articles.
+- **Sound only**: posts, page text, and text in images are out of scope, and so is LLM processing such as summaries; those belong to a separate content node ([ADR-0014](adr/0014-content-node-and-direct-media.md)).
+- **Results**: transcripts cannot be edited once produced; exports are TXT / Markdown / SRT.
+
 ## Roadmap
 
 Model expansion is covered in the [model roadmap](asr-models-roadmap.md).

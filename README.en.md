@@ -133,6 +133,8 @@ BeeBox works on its own. It is also part of DSH, a personal content workflow:
 - Link transcription can break when a platform changes. An expired Bilibili login needs a new QR scan, and age-restricted YouTube videos need an uploaded cookie. X supports single video posts, and Zhihu supports video pages only.
 - All callers share the same data. Do not expose BeeBox to the internet.
 
+See the [design notes](docs/design.en.md#known-limitations) for the full list.
+
 ## Development
 
 For a quick run on another computer, first set a token or allow local access as described in [access modes](docs/access-control.md) (Chinese):
